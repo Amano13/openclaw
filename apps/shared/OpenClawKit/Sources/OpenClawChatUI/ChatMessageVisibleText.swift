@@ -6,6 +6,9 @@ extension OpenClawChatDisplayOptions {
         let primaryText = ChatMessageVisibleText.displayText(
             in: message,
             includeThinking: self.contains(.reasoning))
+        #if os(iOS)
+        if message.role == "assistant", message.content.contains(where: { $0.displayName != nil }) { return true }
+        #endif
         if message.content.contains(where: \.isInlineAttachment) {
             return true
         }
