@@ -85,6 +85,7 @@ it("retires recorded input after a successful text response before the next stee
   const model = { ...testModel, params: { dictationAudio: true } };
   const messages: Context["messages"] = [user, userMessage("dictated", 2, "correction")];
   const requests: boolean[] = [];
+  const dictationRecording: { take?: () => string } = { take: () => "YQ==" };
   activeSession.agent.streamFn = (_, context, options) => {
     const recording = options?.dictationAudio;
     requests.push(Boolean(recording));
@@ -97,7 +98,7 @@ it("retires recorded input after a successful text response before the next stee
   await submitEmbeddedAttemptPrompt({
     ...createBaseInput(),
     activeSession,
-    attempt: { sessionId, userTurnTranscriptRecorder: recorder, takeDictationAudio: () => "YQ==" },
+    attempt: { sessionId, userTurnTranscriptRecorder: recorder, dictationRecording },
     promptActiveSession: async (_, options) => {
       options?.preflightResult?.(true);
       const first = await activeSession.agent.streamFn(model, { messages });
@@ -108,6 +109,7 @@ it("retires recorded input after a successful text response before the next stee
     },
   });
   expect(requests).toEqual([true, false]);
+  expect(dictationRecording.take).toBeUndefined();
 });
 
 function dispatchSession(session: Submission["activeSession"]) {

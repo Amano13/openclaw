@@ -130,8 +130,7 @@ export function createChatComposerContext(
     !props.goalDraftMode &&
     !props.suggestionComposer &&
     !visibleDraft.trimStart().startsWith("/") &&
-    props.selectedSession?.modelProvider &&
-    props.selectedSession.model &&
+    (props.selectedSession?.placement?.state ?? "local") === "local" &&
     props.modelCatalog.some(
       (m) =>
         m.provider === props.selectedSession?.modelProvider &&

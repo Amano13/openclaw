@@ -1,6 +1,7 @@
 import { t } from "../../../i18n/index.ts";
 import { registerChatComposerEnglish } from "../../../i18n/locales/en-chat-composer.ts";
-import { listen } from "../../../lib/reactive/listener.ts";
+
+export { observeRealtimeTalkDevices } from "./device-watch.ts";
 
 registerChatComposerEnglish();
 
@@ -102,14 +103,6 @@ export function isRealtimeTalkMicrophoneIssueMessage(detail: string): boolean {
   return Object.values(deviceIssueMessageKeys).some(
     ([microphoneKey]) => t(microphoneKey) === detail,
   );
-}
-
-export function observeRealtimeTalkDevices(onChange: () => void): () => void {
-  const devices = globalThis.navigator?.mediaDevices;
-  if (!devices?.addEventListener) {
-    return () => undefined;
-  }
-  return listen(devices, "devicechange", onChange);
 }
 
 export function describeRealtimeTalkInputError(error: unknown): string {

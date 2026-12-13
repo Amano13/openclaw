@@ -127,7 +127,7 @@ export type AgentRunTranscriptContext = Pick<
 
 type AgentRunLifecycle = Pick<
   QueuedAgentRunParams,
-  | "takeDictationAudio"
+  | "dictationRecording"
   | "providerReviewAcknowledgment"
   | "timeoutMs"
   | "runTimeoutOverrideMs"

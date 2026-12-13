@@ -26,7 +26,7 @@ export type QueuedAgentRunParams = {
   mcpRequesterProfileId?: string;
   conversationId?: string | null;
   messageThreadId?: string | number;
-  takeDictationAudio?: () => string | undefined;
+  dictationRecording?: { take?: () => string | undefined };
   providerReviewAcknowledgment?: ProviderReviewAcknowledgment;
   sessionId: string;
   sessionKey?: string;

@@ -77,7 +77,7 @@ export async function submitEmbeddedAttemptPrompt(input: {
     | "afterRepetition"
     | "suppressNextUserMessagePersistence"
     | "userTurnTranscriptRecorder"
-    | "takeDictationAudio"
+    | "dictationRecording"
     | "inputAlreadyDelivered"
     | "abortSignal"
   >;
@@ -158,7 +158,7 @@ export async function submitEmbeddedAttemptPrompt(input: {
   const installProviderPromptHistoryTransform = (): (() => void) => {
     const baseStreamFn = activeSession.agent.streamFn;
     let attemptDispatched = false;
-    let takeDictationAudio = attempt.takeDictationAudio;
+    const recording = attempt.dictationRecording;
     const persistThenStream: StreamFn = async (model, context, options) => {
       const assembledView =
         captureCurrentPromptForModel &&
@@ -246,7 +246,7 @@ export async function submitEmbeddedAttemptPrompt(input: {
             attemptDispatched = true;
             projectionRecorder?.markSentToProvider?.();
           }
-          if (!foregroundRequest || !takeDictationAudio) {
+          if (!foregroundRequest || !recording?.take) {
             return baseStreamFn(model, requestContext, options);
           }
           if (model.params?.dictationAudio !== true) {
@@ -275,10 +275,10 @@ export async function submitEmbeddedAttemptPrompt(input: {
             {
               ...options,
               dictationAudio: {
-                take: takeDictationAudio,
+                take: recording.take,
                 matchesInput,
                 onCompleted: () => {
-                  takeDictationAudio = undefined;
+                  recording.take = undefined;
                 },
               },
             },

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { t } from "../../i18n/index.ts";
+import { createActiveSessionPlacement } from "../../test-helpers/session-placement.ts";
 import { waitForSolid } from "../../test-helpers/solid-settle.ts";
 import {
   createComposerContainer,
@@ -543,6 +544,14 @@ it("requires the selected provider's dictation capability and keeps opted-in aud
   renderComposerInto(view.container, {
     ...view.props,
     selectedSession: { ...selectedSession, modelProvider: "other" },
+  });
+  expect(view.container.textContent).toContain(t("chat.composer.dictationAudioBlocked"));
+  renderComposerInto(view.container, {
+    ...view.props,
+    selectedSession: {
+      ...selectedSession,
+      placement: createActiveSessionPlacement(),
+    },
   });
   expect(view.container.textContent).toContain(t("chat.composer.dictationAudioBlocked"));
   connectedOwner = false;

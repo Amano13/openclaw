@@ -430,7 +430,7 @@ export async function prepareAndDispatchEmbeddedRunAttempt(
     modelCallSequence: (runInput.modelCallSequence ??= { value: 0 }),
     projectMemoryBudget: runInput.projectMemoryBudget,
     bindWatchdogAttempt: attemptControls.bindWatchdogAttempt,
-    takeDictationAudio: params.takeDictationAudio,
+    dictationRecording: params.dictationRecording,
     providerReviewAcknowledgment: params.providerReviewAcknowledgment,
     awaitSessionDiffBaseline: params.awaitSessionDiffBaseline,
     pluginRuntimeRefreshPending: pluginRefresh.stopAtStep,
