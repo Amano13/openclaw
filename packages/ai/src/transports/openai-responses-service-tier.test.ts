@@ -3,7 +3,6 @@ import type { ResponseError, ResponseErrorEvent } from "openai/resources/respons
 import { expect, it } from "vitest";
 import { makeProviderModel } from "../providers/provider-model.test-support.js";
 import {
-  inputMessage,
   requestBody,
   sseResponse as sse,
 } from "./openai-responses-prompt-observer.test-support.js";
@@ -11,6 +10,10 @@ import {
   createResponsesStreamWithRecovery,
   prepareResponsesBody,
 } from "./openai-responses-replay-internal.js";
+import {
+  bindResponsesInputMessage,
+  convertResponsesMessages,
+} from "./openai-responses-replay-messages-internal.js";
 import { nextResponsesServiceTier as nextTier } from "./openai-responses-service-tier.js";
 import { completedResponse } from "./openai-stream-cases.test-support.js";
 
@@ -237,13 +240,35 @@ it("keeps the recording only for a definitively rejected ClawRouter tier", async
         : sse([complete]);
     },
   });
+  const source = { role: "user" as const, content: "Hello", timestamp: 1 };
+  const dictationAudio = {
+    matchesInput: bindResponsesInputMessage(source),
+    take: () => "YQ==",
+    onCompleted() {},
+  };
+  const input = convertResponsesMessages(
+    routed,
+    {
+      messages: [
+        source,
+        { role: "user", content: "Hello", timestamp: 2 },
+        { role: "user", content: "Background result", timestamp: 3 },
+      ],
+    },
+    new Set(),
+  );
   const request = {
     model: routed.id,
     stream: true,
     service_tier: "priority",
-    input: [inputMessage("Hello")],
+    input,
   } satisfies Parameters<typeof createResponsesStreamWithRecovery>[0]["request"];
-  const encodeBody = prepareResponsesBody(routed, { takeDictationAudio: () => "YQ==" });
+  for (const invalid of [input.slice(1), [...input, input[0]]]) {
+    await expect(
+      prepareResponsesBody(routed, { dictationAudio })({ ...request, input: invalid }),
+    ).rejects.toThrow("cannot be replayed");
+  }
+  const encodeBody = prepareResponsesBody(routed, { dictationAudio });
   await createResponsesStreamWithRecovery({
     client,
     model: routed,
@@ -261,6 +286,8 @@ it("keeps the recording only for a definitively rejected ClawRouter tier", async
         { type: "input_audio", audio_url: "data:audio/wav;base64,YQ==" },
       ],
     },
+    { content: [{ type: "input_text", text: "Hello" }] },
+    { content: [{ type: "input_text", text: "Background result" }] },
   ]);
   await expect(encodeBody(request)).rejects.toThrow("cannot be replayed");
 });

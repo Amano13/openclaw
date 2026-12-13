@@ -192,7 +192,7 @@ export async function runResponsesStreamLifecycle<TApi extends Api>(params: {
   context?: Pick<Context, "tools">;
   options?: Pick<
     StreamOptions,
-    "signal" | "timeoutMs" | "onPayload" | "onResponse" | "sessionId" | "takeDictationAudio"
+    "signal" | "timeoutMs" | "onPayload" | "onResponse" | "sessionId" | "dictationAudio"
   > &
     Pick<
       BaseOpenAIStreamOptions,

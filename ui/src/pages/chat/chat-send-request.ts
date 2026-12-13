@@ -72,7 +72,10 @@ export async function requestChatSend(
   }
   const sessionId = params.sessionId ?? (params.intent ? undefined : routingSessionId);
   const controlUiReconnectResume = Boolean(
-    !params.intent && sessionId && state.reconnectResumeSessionId === sessionId,
+    !params.dictationAudio &&
+    !params.intent &&
+    sessionId &&
+    state.reconnectResumeSessionId === sessionId,
   );
   const audioConnectionIsCurrent = params.dictationAudio
     ? captureChatConnectionOwner(state)
@@ -102,12 +105,7 @@ export async function requestChatSend(
         request.signal.throwIfAborted();
       }
     }
-    if (
-      audioConnectionIsCurrent &&
-      (!audioConnectionIsCurrent() ||
-        controlUiReconnectResume ||
-        (sessionId && state.reconnectResumeSessionId === sessionId))
-    ) {
+    if (audioConnectionIsCurrent && !audioConnectionIsCurrent()) {
       throw new Error(t("chat.composer.dictationAudioBlocked"));
     }
     payload = await client.request(

@@ -31,54 +31,53 @@ import { redactIdentifier } from "./transport-utils.js";
 
 export function prepareResponsesBody(
   model: Model,
-  options?: Pick<BaseOpenAIStreamOptions, "takeDictationAudio">,
+  options?: Pick<BaseOpenAIStreamOptions, "dictationAudio">,
 ) {
-  const takeAudio = options?.takeDictationAudio;
-  if (!takeAudio) {
+  const recording = options?.dictationAudio;
+  if (!recording) {
     return prepareModelRequestBody(options);
   }
   let audio: string | undefined;
   let initial = true;
   const encodeBody = prepareModelRequestBody(options, (payload) => {
-    if (
-      model.provider !== "clawrouter" ||
-      model.id !== "openai/gpt-6.3-astra" ||
-      model.api !== "openai-responses" ||
-      model.params?.dictationAudio !== true
-    ) {
+    if (model.params?.dictationAudio !== true) {
       throw new Error("Dictation audio is unavailable for this route. Send again as text.");
     }
     if (!isRecord(payload) || !Array.isArray(payload.input)) {
       throw new Error("Missing dictation input.");
     }
-    const tail: unknown = payload.input.at(-1);
+    const matches: unknown[] = payload.input.filter(recording.matchesInput);
+    const source = matches[0];
     if (
       !audio ||
-      !isRecord(tail) ||
-      tail.role !== "user" ||
-      !Array.isArray(tail.content) ||
-      !tail.content.some((part) => isRecord(part) && part.type === "input_text")
+      matches.length !== 1 ||
+      !isRecord(source) ||
+      source.role !== "user" ||
+      !Array.isArray(source.content) ||
+      !source.content.some((part) => isRecord(part) && part.type === "input_text")
     ) {
       throw new Error("Dictation audio cannot be replayed. Send again as text.");
     }
+    const content = source.content;
     return {
       ...payload,
       store: false,
-      input: [
-        ...payload.input.slice(0, -1),
-        {
-          ...tail,
-          content: [
-            ...tail.content,
-            { type: "input_audio", audio_url: `data:audio/wav;base64,${audio}` },
-          ],
-        },
-      ],
+      input: payload.input.map((item: unknown) =>
+        item === source
+          ? {
+              ...source,
+              content: [
+                ...content,
+                { type: "input_audio", audio_url: `data:audio/wav;base64,${audio}` },
+              ],
+            }
+          : item,
+      ),
     };
   });
   return async (payload: unknown, tierRejected = false) => {
     if (!tierRejected) {
-      audio = initial ? takeAudio() : undefined;
+      audio = initial ? recording.take() : undefined;
     }
     initial = false;
     const encoded = await encodeBody(payload);

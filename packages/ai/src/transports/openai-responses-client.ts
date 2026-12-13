@@ -148,7 +148,7 @@ function createResponsesTransportExecutor(config: {
           model,
           persistent ? "sse" : responsesOptions?.transport,
         );
-        if (options?.takeDictationAudio && (websocketMode || persistent)) {
+        if (options?.dictationAudio && (websocketMode || persistent)) {
           throw new Error("Dictation audio requires a standard HTTP Responses turn.");
         }
         const encodeBody = prepareResponsesBody(model, websocketMode ? undefined : options);
@@ -617,6 +617,9 @@ function createResponsesTransportExecutor(config: {
             (!persistentClaim || stored)
           ) {
             continuationClaim.commit(continuationBaseline, terminal, dispatchedPreviousResponseId);
+          }
+          if (terminal) {
+            options?.dictationAudio?.onCompleted();
           }
         } catch (error) {
           finishWebSocket?.({ keep: false });

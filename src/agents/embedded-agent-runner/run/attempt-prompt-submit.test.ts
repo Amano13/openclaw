@@ -74,6 +74,42 @@ function userMessage(content: string, timestamp = 1, idempotencyKey?: string) {
 
 const textContent = (text: string) => [{ type: "text" as const, text }];
 
+it("retires recorded input after a successful text response before the next steer", async () => {
+  const { activeSession } = createSession();
+  const user = {
+    ...userMessage("dictated", 1, "recorded"),
+    __openclaw: { modelPromptProjection: { version: 1, text: "dictated" } },
+  };
+  const recorder = createUserTurnTranscriptRecorder({ message: user, target: () => undefined });
+  recorder.markRuntimePersisted(user);
+  const model = { ...testModel, params: { dictationAudio: true } };
+  const messages: Context["messages"] = [user, userMessage("dictated", 2, "correction")];
+  const requests: boolean[] = [];
+  activeSession.agent.streamFn = (_, context, options) => {
+    const recording = options?.dictationAudio;
+    requests.push(Boolean(recording));
+    if (recording) {
+      expect(context.messages.filter(recording.matchesInput).map((m) => m.timestamp)).toEqual([1]);
+      recording.onCompleted();
+    }
+    return createAssistantResultStream(createAssistant(model, "Done."));
+  };
+  await submitEmbeddedAttemptPrompt({
+    ...createBaseInput(),
+    activeSession,
+    attempt: { sessionId, userTurnTranscriptRecorder: recorder, takeDictationAudio: () => "YQ==" },
+    promptActiveSession: async (_, options) => {
+      options?.preflightResult?.(true);
+      const first = await activeSession.agent.streamFn(model, { messages });
+      const answer = await first.result();
+      await activeSession.agent.streamFn(model, {
+        messages: [...messages, answer, userMessage("steer")],
+      });
+    },
+  });
+  expect(requests).toEqual([true, false]);
+});
+
 function dispatchSession(session: Submission["activeSession"]) {
   return session.agent.streamFn({} as never, { messages: session.messages } as never, {} as never);
 }

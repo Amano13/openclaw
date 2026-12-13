@@ -76,7 +76,11 @@ export interface StreamOptions {
   sessionId?: string;
   requestId?: string;
   promptCacheKey?: string;
-  takeDictationAudio?: () => string | undefined;
+  dictationAudio?: {
+    take: () => string | undefined;
+    matchesInput: (input: unknown) => boolean;
+    onCompleted: () => void;
+  };
   onPayload?: (payload: unknown, model: Model) => MaybePromise<unknown>;
   onResponse?: (response: ProviderResponse, model: Model) => void | Promise<void>;
   onProviderWait?: (reason: "response" | "slot" | null) => void;

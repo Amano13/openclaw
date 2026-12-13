@@ -125,13 +125,13 @@ export function createChatComposerContext(
     !runWorking &&
     !props.attachments?.length &&
     props.connected &&
-    !props.reconnectResumePending &&
+    currentRecording.ownerIsCurrent?.() !== false &&
     !props.modelSwitching &&
     !props.goalDraftMode &&
     !props.suggestionComposer &&
     !visibleDraft.trimStart().startsWith("/") &&
-    props.selectedSession?.modelProvider === "clawrouter" &&
-    props.selectedSession.model === "openai/gpt-6.3-astra" &&
+    props.selectedSession?.modelProvider &&
+    props.selectedSession.model &&
     props.modelCatalog.some(
       (m) =>
         m.provider === props.selectedSession?.modelProvider &&
@@ -318,7 +318,11 @@ export function createChatComposerContext(
     submissionAction?: Event,
     followUpModeOverride?: ChatFollowUpMode,
   ): boolean => {
-    if (state.composerDraftScope !== draftScope || !canSubmitDraft(draft)) {
+    if (
+      state.composerDraftScope !== draftScope ||
+      !canSubmitDraft(draft) ||
+      (currentRecording?.included && currentRecording.ownerIsCurrent?.() === false)
+    ) {
       return false;
     }
     state.composerComposing = false;

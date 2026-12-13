@@ -1,3 +1,4 @@
+import { bindResponsesInputMessage } from "@openclaw/ai/internal/openai";
 import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import { captureSessionModelContextView } from "../../../config/sessions/session-model-context-view.js";
 import {
@@ -76,6 +77,7 @@ export async function submitEmbeddedAttemptPrompt(input: {
     | "afterRepetition"
     | "suppressNextUserMessagePersistence"
     | "userTurnTranscriptRecorder"
+    | "takeDictationAudio"
     | "inputAlreadyDelivered"
     | "abortSignal"
   >;
@@ -156,6 +158,7 @@ export async function submitEmbeddedAttemptPrompt(input: {
   const installProviderPromptHistoryTransform = (): (() => void) => {
     const baseStreamFn = activeSession.agent.streamFn;
     let attemptDispatched = false;
+    let takeDictationAudio = attempt.takeDictationAudio;
     const persistThenStream: StreamFn = async (model, context, options) => {
       const assembledView =
         captureCurrentPromptForModel &&
@@ -243,8 +246,43 @@ export async function submitEmbeddedAttemptPrompt(input: {
             attemptDispatched = true;
             projectionRecorder?.markSentToProvider?.();
           }
-          const stream = await baseStreamFn(model, requestContext, options);
-          return stream;
+          if (!foregroundRequest || !takeDictationAudio) {
+            return baseStreamFn(model, requestContext, options);
+          }
+          if (model.params?.dictationAudio !== true) {
+            throw new Error("This model cannot receive dictation audio. Send again as text.");
+          }
+          const key = (userTurnRecorder?.getPersistedMessage?.() ?? userTurnRecorder?.message)
+            ?.idempotencyKey;
+          const sources = requestContext.messages.filter(
+            (message) =>
+              message.role === "user" && key && Reflect.get(message, "idempotencyKey") === key,
+          );
+          const source = sources[0];
+          if (sources.length !== 1 || source?.role !== "user") {
+            throw new Error("Missing or ambiguous dictation input. Send again as text.");
+          }
+          const recorded = { ...source };
+          const matchesInput = bindResponsesInputMessage(recorded);
+          return baseStreamFn(
+            model,
+            {
+              ...requestContext,
+              messages: requestContext.messages.map((message) =>
+                message === source ? recorded : message,
+              ),
+            },
+            {
+              ...options,
+              dictationAudio: {
+                take: takeDictationAudio,
+                matchesInput,
+                onCompleted: () => {
+                  takeDictationAudio = undefined;
+                },
+              },
+            },
+          );
         },
         { checkAfter: false },
       );

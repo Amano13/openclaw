@@ -11,6 +11,7 @@ export function createComposerDictationOptions(
   devicePicker: ComposerMicrophoneOwner,
   setError: (error: string | null) => void,
 ) {
+  const ownerIsCurrent = props.recordingOwnerIsCurrent;
   return {
     client: props.gatewayClient ?? null,
     sessionKey: props.sessionKey,
@@ -35,6 +36,7 @@ export function createComposerDictationOptions(
       }
       state.updatePresentation((current) => {
         current.recording = {
+          ownerIsCurrent,
           draftKey: composerDraftKey(props),
           transcript,
           audio,
