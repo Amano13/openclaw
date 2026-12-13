@@ -15,10 +15,10 @@ struct ChatActivityDock: View {
     let column: ChatColumnLayout
     /// The chat view's local "Dismiss plan" record, shared with the old card where it still shows.
     @Binding var dismissedProgressCards: Set<String>
+    @Binding var sheet: ChatActivitySheet?
     #if os(iOS)
     @Environment(\.openClawOpenChildChat) private var openChildChat
     @State private var pendingChild: (key: String, name: String)?
-    @State private var sheet: ChatActivitySheet?
     @AppStorage(OpenClawChatTaskProgress.showKey) private var showsTaskProgress = true
     @AppStorage(OpenClawPullRequestPillFilter.defaultsKey)
     private var pullRequestPills = OpenClawPullRequestPillFilter.all
@@ -32,12 +32,14 @@ struct ChatActivityDock: View {
         _ viewModel: OpenClawChatViewModel,
         _ accessory: AnyView?,
         _ column: ChatColumnLayout,
-        _ dismissedProgressCards: Binding<Set<String>>)
+        _ dismissedProgressCards: Binding<Set<String>>,
+        sheet: Binding<ChatActivitySheet?>)
     {
         self.viewModel = viewModel
         self.accessory = accessory
         self.column = column
         self._dismissedProgressCards = dismissedProgressCards
+        self._sheet = sheet
     }
 
     /// Drops the PRs hidden in this chat and the ones Settings › Coding filters out. A pill without a state uses
@@ -115,13 +117,7 @@ struct ChatActivityDock: View {
                 onOpen: { kind in
                     switch kind {
                     case .subagents:
-                        // A child can be pushed from this sheet. Don't restore the parent's keyboard
-                        // over its activity row after the child pops; the draft stays in the composer.
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil,
-                            from: nil,
-                            for: nil)
+                        Self.dismissKeyboardForSubagents()
                         self.sheet = .subagents
                     case .goal: self.sheet = .goal
                     case .progress: self.sheet = .progress
@@ -175,6 +171,10 @@ struct ChatActivityDock: View {
     }
 
     #if os(iOS)
+    static func dismissKeyboardForSubagents() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func openSelectedChild() {
         guard let child = self.pendingChild else { return }
         self.pendingChild = nil
