@@ -26,7 +26,6 @@ import { countAgentLabels, normalizeAgentLabel } from "../../lib/agents/display.
 import { formatUiError, formatUiExternalText } from "../../lib/format-error.ts";
 import { registerEnglishCatalog, t } from "../../lib/reactive/i18n.ts";
 import { ModelProviderIcon } from "../../lib/reactive/provider-presentation.tsx";
-import { BackfillNotices } from "./backfill-notices.tsx";
 import { ImportFileLabel } from "./import-file-label.tsx";
 import "../../styles/memory-import.css";
 import type { MemoryImportViewProps } from "./view-types.ts";
@@ -72,7 +71,7 @@ function providerLabel(provider: MemoryMigrationProviderPlan): string {
   return provider.providerId === "claude" ? t("memoryImport.claudeCode") : provider.label;
 }
 
-function countLabel(key: "fileCount" | "backfill.processedDayCount", count: number): string {
+function countLabel(key: "fileCount", count: number): string {
   return t(`memoryImport.${key}${count === 1 ? "One" : ""}`, {
     count: String(count),
   });
@@ -292,12 +291,7 @@ function Provider(props: { view: MemoryImportViewProps; provider: MemoryMigratio
   );
   const groups = createMemo(() => groupMemoryItems(props.provider.items));
   const disabled = () =>
-    props.view.loading ||
-    props.view.applyingProviderId !== null ||
-    props.view.error !== null ||
-    props.view.backfillBusy === "apply" ||
-    props.view.backfillBusy === "rollback" ||
-    props.view.backfillRollbackPending;
+    props.view.loading || props.view.applyingProviderId !== null || props.view.error !== null;
   return (
     <div data-provider-id={props.provider.providerId}>
       <SettingsSection
@@ -400,74 +394,65 @@ function Provider(props: { view: MemoryImportViewProps; provider: MemoryMigratio
   );
 }
 
-function Confirmation(props: { view: MemoryImportViewProps; backfill?: boolean }) {
+function Confirmation(props: { view: MemoryImportViewProps }) {
   const provider = () =>
-    props.backfill
-      ? undefined
-      : props.view.plan?.providers.find(
-          (candidate) => candidate.providerId === props.view.pendingProviderId,
-        );
-  const title = () =>
-    provider()
-      ? t("memoryImport.confirmTitle", { provider: providerLabel(provider()!) })
-      : t("memoryImport.backfill.rollbackConfirmTitle");
-  const description = () =>
-    provider()
-      ? t("memoryImport.confirmDescription", {
-          count: String(props.view.selectedByProvider[provider()!.providerId]?.length ?? 0),
-        })
-      : t("memoryImport.backfill.rollbackConfirmDescription");
-  const busy = () =>
-    props.view.applyingProviderId !== null || (props.backfill && props.view.backfillBusy !== null);
+    props.view.plan?.providers.find(
+      (candidate) => candidate.providerId === props.view.pendingProviderId,
+    );
+  const busy = () => props.view.applyingProviderId !== null;
   const cancel = () => {
-    if (props.backfill) {
-      props.view.onBackfillRollbackCancel();
-    } else if (props.view.applyingProviderId === null) {
+    if (props.view.applyingProviderId === null) {
       props.view.onCancelImport();
     }
   };
   return (
-    <Show when={props.backfill ? props.view.backfillRollbackPending : provider()}>
-      <openclaw-modal-dialog label={title()} description={description()} onModal-cancel={cancel}>
-        <div class="oc-dialog memory-import__confirm">
-          <DialogHeader
-            title={title()}
-            description={<p>{description()}</p>}
-            closeDisabled={busy()}
-            onClose={cancel}
-          />
-          <div class="oc-dialog__body">
-            <div class={["callout", { warn: props.backfill || props.view.replaceExisting }]}>
-              {t(
-                props.backfill
-                  ? "memoryImport.backfill.rollbackWarning"
-                  : props.view.replaceExisting
-                    ? "memoryImport.confirmReplace"
-                    : "memoryImport.confirmBackup",
-              )}
+    <Show when={provider()} keyed>
+      {(selected) => {
+        const title = () => t("memoryImport.confirmTitle", { provider: providerLabel(selected) });
+        const description = () =>
+          t("memoryImport.confirmDescription", {
+            count: String(props.view.selectedByProvider[selected.providerId]?.length ?? 0),
+          });
+
+        return (
+          <openclaw-modal-dialog
+            label={title()}
+            description={description()}
+            onModal-cancel={cancel}
+          >
+            <div class="oc-dialog memory-import__confirm">
+              <DialogHeader
+                title={title()}
+                description={<p>{description()}</p>}
+                closeDisabled={busy()}
+                onClose={cancel}
+              />
+              <div class="oc-dialog__body">
+                <div class={["callout", { warn: props.view.replaceExisting }]}>
+                  {t(
+                    props.view.replaceExisting
+                      ? "memoryImport.confirmReplace"
+                      : "memoryImport.confirmBackup",
+                  )}
+                </div>
+              </div>
+              <openclaw-modal-actions class="oc-dialog__footer">
+                <button class="btn" disabled={busy()} onClick={cancel}>
+                  {t("common.cancel")}
+                </button>
+                <button
+                  class={["btn", props.view.replaceExisting ? "danger" : "primary"]}
+                  data-test-id="memory-import-confirm"
+                  disabled={!props.view.connected || busy()}
+                  onClick={() => props.view.onConfirmImport()}
+                >
+                  {t("memoryImport.confirmImport")}
+                </button>
+              </openclaw-modal-actions>
             </div>
-          </div>
-          <openclaw-modal-actions class="oc-dialog__footer">
-            <button class="btn" disabled={busy()} onClick={cancel}>
-              {t("common.cancel")}
-            </button>
-            <button
-              class={["btn", props.backfill || props.view.replaceExisting ? "danger" : "primary"]}
-              data-test-id={
-                props.backfill ? "memory-backfill-rollback-confirm" : "memory-import-confirm"
-              }
-              disabled={!props.view.connected || busy()}
-              onClick={() =>
-                props.backfill
-                  ? props.view.onBackfillRollbackConfirm()
-                  : props.view.onConfirmImport()
-              }
-            >
-              {t(props.backfill ? "memoryImport.backfill.rollback" : "memoryImport.confirmImport")}
-            </button>
-          </openclaw-modal-actions>
-        </div>
-      </openclaw-modal-dialog>
+          </openclaw-modal-dialog>
+        );
+      }}
     </Show>
   );
 }
@@ -486,10 +471,7 @@ function IntroSection(props: { view: MemoryImportViewProps }) {
       };
     });
   });
-  const busy = () =>
-    props.view.loading ||
-    props.view.applyingProviderId !== null ||
-    props.view.backfillBusy !== null;
+  const busy = () => props.view.loading || props.view.applyingProviderId !== null;
   return (
     <SettingsSection
       title={t("memoryImport.title")}
@@ -536,175 +518,6 @@ function IntroSection(props: { view: MemoryImportViewProps }) {
   );
 }
 
-function BackfillSection(props: { view: MemoryImportViewProps }) {
-  const busy = () => props.view.backfillBusy !== null || props.view.applyingProviderId !== null;
-  return (
-    <div data-test-id="memory-session-backfill">
-      <SettingsSection
-        title={t("memoryImport.backfill.title")}
-        description={t("memoryImport.backfill.subtitle")}
-      >
-        <Show
-          when={props.view.backfillAvailable}
-          fallback={<SettingsEmpty message={t("memoryImport.backfill.unavailable")} />}
-        >
-          <SettingsRow
-            title={t("memoryImport.backfill.dateRange")}
-            description={t("memoryImport.backfill.dateRangeHint")}
-            control={
-              <div class="memory-import__backfill-dates">
-                <label>
-                  <span>{t("memoryImport.backfill.from")}</span>
-                  <input
-                    class="input"
-                    type="date"
-                    value={props.view.backfillFrom}
-                    disabled={busy()}
-                    onInput={(event) => props.view.onBackfillFromChange(event.currentTarget.value)}
-                  />
-                </label>
-                <label>
-                  <span>{t("memoryImport.backfill.to")}</span>
-                  <input
-                    class="input"
-                    type="date"
-                    value={props.view.backfillTo}
-                    disabled={busy()}
-                    onInput={(event) => props.view.onBackfillToChange(event.currentTarget.value)}
-                  />
-                </label>
-              </div>
-            }
-          />
-          <SettingsRow
-            title={t("memoryImport.backfill.actions")}
-            control={
-              <div class="memory-import__backfill-actions">
-                <button
-                  class="btn"
-                  data-test-id="memory-backfill-preview"
-                  disabled={!props.view.connected || busy()}
-                  onClick={() => props.view.onBackfillPreview()}
-                >
-                  {t(
-                    props.view.backfillBusy === "preview"
-                      ? "memoryImport.backfill.previewing"
-                      : "memoryImport.backfill.preview",
-                  )}
-                </button>
-                <button
-                  class="btn primary"
-                  data-test-id="memory-backfill-apply"
-                  disabled={!props.view.connected || busy()}
-                  onClick={() => props.view.onBackfillApply()}
-                >
-                  {t(
-                    props.view.backfillBusy === "apply"
-                      ? "memoryImport.backfill.applying"
-                      : "memoryImport.backfill.apply",
-                  )}
-                </button>
-                <button
-                  class="btn danger"
-                  data-test-id="memory-backfill-rollback"
-                  disabled={!props.view.connected || busy()}
-                  onClick={() => props.view.onBackfillRollbackRequest()}
-                >
-                  {t("memoryImport.backfill.rollback")}
-                </button>
-              </div>
-            }
-          />
-          <Errored fallback={renderReadError}>
-            <Loading on={props.view.readScope}>
-              <Show when={props.view.readPreview()}>
-                {(result) => (
-                  <div class="settings-row settings-row--stacked memory-import__backfill-preview">
-                    <strong role="status">
-                      {t("memoryImport.backfill.previewSummary", {
-                        candidates: String(result().candidates),
-                        days: String(result().days),
-                      })}
-                    </strong>
-                    <Show
-                      when={result().perDay.length > 0}
-                      fallback={<span>{t("memoryImport.backfill.noCandidates")}</span>}
-                    >
-                      <ul>
-                        <For each={result().perDay} keyed={(day) => day.day}>
-                          {(day) => (
-                            <li>
-                              <div>
-                                <strong>{day().day}</strong>
-                                <span>
-                                  {t("memoryImport.backfill.candidateCount", {
-                                    count: String(day().candidateCount),
-                                  })}
-                                </span>
-                              </div>
-                              <Show when={day().sample.length > 0}>
-                                <ul>
-                                  <For each={day().sample}>{(sample) => <li>{sample}</li>}</For>
-                                </ul>
-                              </Show>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </Show>
-                    <BackfillNotices
-                      hasLegacyMatches={Boolean(result().legacyProgress?.length)}
-                      truncated={result().truncated}
-                    />
-                  </div>
-                )}
-              </Show>
-            </Loading>
-          </Errored>
-          <Show when={props.view.backfillProgress}>
-            {(progress) => (
-              <div
-                class="settings-row settings-row--stacked memory-import__backfill-progress"
-                role="status"
-              >
-                <strong>
-                  {progress().complete
-                    ? t("memoryImport.backfill.complete", { count: String(progress().staged) })
-                    : t("memoryImport.backfill.progress", {
-                        days: String(progress().days),
-                        staged: String(progress().staged),
-                      })}
-                </strong>
-                <span>
-                  {t("memoryImport.backfill.processedCandidates", {
-                    count: String(progress().candidates),
-                  })}{" "}
-                  · {countLabel("backfill.processedDayCount", progress().days)}
-                </span>
-                <BackfillNotices hasLegacyMatches={progress().hasLegacyMatches} />
-              </div>
-            )}
-          </Show>
-          <Show when={props.view.backfillRollbackResult}>
-            {(rollback) => (
-              <div class="settings-row settings-row--stacked" role="status">
-                <strong>{t("memoryImport.backfill.rollbackComplete")}</strong>
-                <span>
-                  {t("memoryImport.backfill.rollbackCounts", {
-                    diary: String(rollback().removedDiaryEntries),
-                    staged: String(rollback().removedStagedEntries),
-                  })}
-                </span>
-              </div>
-            )}
-          </Show>
-        </Show>
-      </SettingsSection>
-      <Confirmation view={props.view} backfill />
-    </div>
-  );
-}
-
 export function MemoryImport(props: MemoryImportViewProps) {
   return (
     <Show
@@ -724,9 +537,6 @@ export function MemoryImport(props: MemoryImportViewProps) {
       <div class="memory-import" data-test-id="memory-import-page">
         <SettingsPage>
           <IntroSection view={props} />
-          <Show when={props.selectedAgentId}>
-            <BackfillSection view={props} />
-          </Show>
           <Show when={props.error}>
             <InlineAlert tone="danger" role="alert">
               <div>{t("memoryImport.loadFailed")}</div>

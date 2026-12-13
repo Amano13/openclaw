@@ -37,8 +37,6 @@ Your agent has four memory-related files:
   automatically on a bare `/new` or `/reset`; slugged variants, such as those
   written by the bundled session-memory hook, are picked up alongside the
   date-only file.
-- **`DREAMS.md`** (optional) — Dream Diary and dreaming sweep summaries for
-  human review, including grounded historical backfill entries.
 
 <Tip>
 If you want your agent to remember something, just ask it: "Remember that I
@@ -65,11 +63,7 @@ Daily-memory maintenance requires valid UTF-8. If decoding fails, the operation
 stops before rewriting that file. Preserve the original and convert a copy to
 UTF-8 before retrying.
 
-Over time, useful material from daily notes is distilled into `MEMORY.md` by
-the default [dreaming](/concepts/dreaming) sweep. The generated workspace
-instructions still encourage the agent to record durable facts as it works,
-while dreaming handles background consolidation. The default heartbeat prompt
-performs no memory maintenance on its own.
+Ask the agent to move useful details from daily notes into `MEMORY.md` when they should persist. The default heartbeat prompt performs no memory maintenance on its own.
 
 If `MEMORY.md` grows past the bootstrap file budget, OpenClaw keeps the file on
 disk intact but truncates the copy injected into context. Treat that as a
@@ -300,9 +294,9 @@ dashboards, compiled digests, and wiki-native tools (`wiki_status`,
 `wiki_search`, `wiki_get`, `wiki_apply`, `wiki_lint`).
 
 `memory-wiki` does not replace the active memory plugin; the active memory
-plugin still owns recall, promotion, and dreaming. `memory-wiki` adds a
+plugin still owns recall. `memory-wiki` adds a
 provenance-rich knowledge layer beside it. You can browse the compiled wiki
-in the Control UI under Memory → Dreams → Diary → **Memory Wiki**
+in the Control UI under Agents → Memory → **Memory wiki**
 ([details](/plugins/memory-wiki#browsing-the-wiki-in-the-control-ui)).
 
 <CardGroup cols={1}>
@@ -368,74 +362,11 @@ compaction summarizes the conversation. Check your memory plugin's saved notes
 or records when you need to confirm that a fact was retained.
 </Tip>
 
-## Dreaming
+## Existing Dreaming data
 
-Dreaming is the default background consolidation path for memory. It collects
-short-term recall signals, scores candidates, and promotes only qualified
-owner or agent-derived items into long-term memory (`MEMORY.md`):
+OpenClaw no longer runs Dreaming. On upgrade, OpenClaw removes the bundled settings and retires recognized scheduled sweeps. It does not install a replacement plugin. Your `MEMORY.md`, including earlier promotions, daily notes, editable `DREAMS.md`, and original session transcripts stay in place.
 
-- **Default on**: disable it with
-  `plugins.entries.memory-core.config.dreaming.enabled: false`.
-- **Scheduled**: when enabled, `memory-core` auto-manages one recurring cron
-  job for a full dreaming sweep.
-- **Thresholded**: promotions must pass score, recall-frequency, and
-  query-diversity gates.
-- **Consolidated**: a tool-free completion selects merges and supersessions
-  after the rule-based check. The memory writer composes the result from
-  validated source evidence; invalid or unavailable decisions use append-only fallback.
-- **Taint gated**: untrusted and system-derived candidates never enter the
-  consolidation prompt or durable promotion path.
-- **Reviewable**: phase summaries and diary entries are written to
-  `DREAMS.md` for human review, including rewrite counts and highlights.
-
-This background pattern follows the motivation behind sleep-time compute
-(arXiv:2504.13171). Provenance-aware reflection also follows the durable
-memory lessons of the Generative Agents research.
-
-See [Dreaming](/concepts/dreaming) for phase behavior, scoring signals, and
-Dream Diary details.
-
-## Grounded backfill and live promotion
-
-The dreaming system has two related review lanes:
-
-- **Live dreaming** works from short-term dreaming state in SQLite plugin
-  storage and is what the normal deep phase uses to decide what graduates into
-  `MEMORY.md`.
-- **Grounded backfill** reads historical `memory/YYYY-MM-DD.md` notes as
-  standalone day files and writes structured review output into `DREAMS.md`.
-
-Dreaming JSON journals from before July 2026 are no longer imported. The
-migration check leaves `memory/.dreams/daily-ingestion.json`, `session-ingestion.json`,
-`short-term-recall.json`, and `phase-signals.json` untouched. Existing SQLite
-state remains authoritative. If Doctor cannot establish valid stored state,
-restore a backup from a July 2026 or newer release. An empty ingestion store
-without a previous migration acknowledgement is indistinguishable from
-unmigrated state; after verifying its SQLite state, back up and move the retired
-JSON file aside, then rerun `openclaw doctor --fix`.
-
-Grounded backfill is useful for replaying older notes and inspecting what the
-system considers durable, without manually editing `MEMORY.md`.
-
-```bash
-openclaw memory rem-backfill --path ./memory --stage-short-term
-```
-
-The `--stage-short-term` flag stages grounded durable candidates into the same
-short-term dreaming store the normal deep phase already uses; it does not
-promote them directly. So:
-
-- `DREAMS.md` stays the human review surface.
-- The short-term store stays the machine-facing ranking surface.
-- `MEMORY.md` is still only written by deep promotion.
-
-To undo a replay without touching ordinary diary entries or normal recall
-state:
-
-```bash
-openclaw memory rem-backfill --rollback
-openclaw memory rem-backfill --rollback-short-term
-```
+To review separately generated reports, run `openclaw doctor --fix` in an interactive terminal. For each affected workspace, you can keep the reports in place, move them to `.openclaw-repair/dreaming/`, or permanently discard them. Doctor only offers reports it can match to recorded runs. It leaves other files alone. Unattended updates do not make this choice for you.
 
 ## CLI
 
@@ -453,7 +384,6 @@ openclaw memory index --force   # Rebuild the index
 - [Honcho memory](/concepts/memory-honcho): AI-native cross-session memory.
 - [Memory LanceDB](/plugins/memory-lancedb): LanceDB-backed plugin with OpenAI-compatible embeddings.
 - [Memory Wiki](/plugins/memory-wiki): compiled knowledge vault and wiki-native tools.
-- [Dreaming](/concepts/dreaming): background promotion from short-term recall to long-term memory.
 - [Memory provenance and deletion](/concepts/memory-provenance): session lineage, admission policy, and `memory forget`.
 - [Memory configuration reference](/reference/memory-config): all config knobs.
 - [Compaction](/concepts/compaction): how compaction interacts with memory.

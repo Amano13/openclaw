@@ -55,7 +55,7 @@ export type ControlUiSettingsContext = {
   readonly props: ControlUiSettingsSnapshot;
   readonly components: ControlUiSettingsComponents;
   request: <T = unknown>(method: string, params?: unknown) => Promise<T>;
-  navigate: (destination: "overview" | "memories" | "dreams" | "settings") => void;
+  navigate: (destination: "overview" | "memories" | "settings") => void;
   refreshAgents: () => void;
   formatRelativeTimestamp: (timestamp: number) => string;
   formatError: (error: unknown) => string;

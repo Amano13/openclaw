@@ -13,8 +13,8 @@ import {
 } from "openclaw/plugin-sdk/memory-core-host-engine-sessions";
 import type { MemorySearchResult } from "openclaw/plugin-sdk/memory-core-host-runtime-files";
 import {
-  formatMemoryDreamingDay,
-  resolveMemoryDreamingWorkspaces,
+  formatMemoryCalendarDay,
+  resolveMemoryWorkspaces,
 } from "openclaw/plugin-sdk/memory-core-host-status";
 import {
   appendRegularFile,
@@ -103,7 +103,7 @@ export function resolveSessionAgentsForWorkspace(params: {
 }): string[] {
   const { cfg, workspaceDir } = params;
   const target = normalizeMemoryCoreWorkspaceKey(workspaceDir);
-  const workspaces = resolveMemoryDreamingWorkspaces(cfg);
+  const workspaces = resolveMemoryWorkspaces(cfg);
   const match = workspaces.find(
     (entry) => normalizeMemoryCoreWorkspaceKey(entry.workspaceDir) === target,
   );
@@ -494,7 +494,7 @@ async function scanSessionEntryLines(
     if (params.acceptProvenance && !params.acceptProvenance(provenance)) {
       return;
     }
-    const day = formatMemoryDreamingDay(timestampMs || provenance.observedAt, params.timezone);
+    const day = formatMemoryCalendarDay(timestampMs || provenance.observedAt, params.timezone);
     const disposition = params.classifyDay(day);
     if (disposition !== "include") {
       if (disposition === "block") {

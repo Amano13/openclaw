@@ -13,6 +13,23 @@ import { LEGACY_CONFIG_MIGRATION_TOOLS_BY_SENDER } from "./legacy-tools-by-sende
 
 export const LEGACY_CONFIG_MIGRATIONS: LegacyConfigMigrationSpec[] = [
   LEGACY_PLUGIN_PROMPT_PERMISSION,
+  ...["memory-core", "memory-lancedb"].map((id): LegacyConfigMigrationSpec => ({
+    id: `plugins.entries.${id}.config.dreaming`,
+    legacyRules: [
+      {
+        path: ["plugins", "entries", id, "config", "dreaming"],
+        message: `Dreaming was retired. Run "openclaw doctor --fix" to remove the obsolete ${id} settings.`,
+      },
+    ],
+    apply(raw, changes) {
+      const entries = isRecord(raw.plugins) ? raw.plugins.entries : undefined;
+      const entry = isRecord(entries) ? entries[id] : undefined;
+      if (isRecord(entry) && isRecord(entry.config) && Object.hasOwn(entry.config, "dreaming")) {
+        delete entry.config.dreaming;
+        changes.push(`Removed obsolete plugins.entries.${id}.config.dreaming.`);
+      }
+    },
+  })),
   {
     id: "plugins.empty-installs",
     legacyRules: [

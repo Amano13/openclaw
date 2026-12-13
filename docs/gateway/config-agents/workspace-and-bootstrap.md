@@ -26,8 +26,7 @@ An explicit `agents.defaults.workspace` value takes precedence over `OPENCLAW_WO
 Optional octal string: `"0600"`, `"0620"`, `"0640"`, or `"0660"`. Per-agent override:
 `agents.entries.<agentId>.workspaceFileMode`.
 
-Controls newly created memory-core `DREAMS.md`, `MEMORY.md`, and
-`memory/dreaming/` reports. Existing file modes are preserved. Unset means exact
+Controls newly created memory-core `MEMORY.md` files. Existing file modes are preserved. Unset means exact
 mode `0600`; an explicit value is restricted by the writing host's umask
 (`"0660"` with umask `022` becomes `0640`), including remote execution hosts.
 Daily memory, the `memory/.dreams/` session corpus, credentials, configuration,

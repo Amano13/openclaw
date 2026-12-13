@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { setRuntimeConfigSnapshot } from "../config/runtime-snapshot.js";
 import { replaceSessionEntry } from "../config/sessions/session-accessor.js";
 import { makeCronJob } from "../cron/delivery.test-helpers.js";
-import { saveCronJobsStore } from "../cron/store.js";
+import { loadCronJobsStore, saveCronJobsStore } from "../cron/store.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import { planDoctorStartupMigrations } from "./doctor-startup-migrations.js";
 
@@ -60,3 +60,37 @@ it.each(["legacy-source", "archived-session"] as const)(
     );
   },
 );
+
+it("retires a managed sweep before scheduling without removing an authored namesake", async () => {
+  await withOpenClawTestState({ label: "retired-sweep" }, async (state) => {
+    const store = state.statePath("cron", "jobs.json");
+    const name = "Memory Dreaming Promotion";
+    const authored = makeCronJob({ id: "authored", name, enabled: false });
+    await saveCronJobsStore(store, {
+      version: 1,
+      jobs: [
+        makeCronJob({
+          id: "managed",
+          name,
+          declarationKey: "memory-core:memory-dreaming-promotion",
+          payload: {
+            kind: "agentTurn",
+            message: "__openclaw_memory_core_short_term_promotion_dream__",
+          },
+        }),
+        authored,
+      ],
+    });
+    const plan = () =>
+      planDoctorStartupMigrations({ cfg: { plugins: { enabled: false } }, env: state.env });
+    for (const migration of await plan()) {
+      if (migration.pending === "work") {
+        await migration.apply();
+      }
+    }
+    expect((await loadCronJobsStore(store)).jobs).toEqual([
+      expect.objectContaining({ id: authored.id, name, payload: authored.payload, enabled: false }),
+    ]);
+    expect((await plan()).every((owner) => owner.pending === "none")).toBe(true);
+  });
+});

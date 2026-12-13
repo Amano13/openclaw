@@ -16,7 +16,7 @@ const getMemorySearchManagerMock = vi.hoisted(() =>
   })),
 );
 const filterMemorySearchHitsBySessionVisibilityMock = vi.hoisted(() => vi.fn());
-const configureMemoryCoreDreamingStateMock = vi.hoisted(() => vi.fn());
+const configureMemoryCoreStateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("./memory/index.js", () => ({
   closeAllMemorySearchManagers: vi.fn(async () => {}),
@@ -29,7 +29,7 @@ vi.mock("./session-search-visibility.js", () => ({
 }));
 
 vi.mock("./dreaming-state.js", () => ({
-  configureMemoryCoreDreamingState: configureMemoryCoreDreamingStateMock,
+  configureMemoryCoreState: configureMemoryCoreStateMock,
 }));
 
 import { runInMemoryTestBackgroundContext } from "./memory/background-context.test-support.js";
@@ -106,14 +106,14 @@ describe("memoryRuntime", () => {
   it("binds the scoped state opener inside each lazy runtime instance", async () => {
     const cfg = {} as OpenClawConfig;
     const openKeyedStore = vi.fn();
-    configureMemoryCoreDreamingStateMock.mockClear();
+    configureMemoryCoreStateMock.mockClear();
 
     await createMemoryRuntime({ openKeyedStore }).getMemorySearchManager({
       cfg,
       agentId: "main",
     });
 
-    expect(configureMemoryCoreDreamingStateMock).toHaveBeenCalledWith(openKeyedStore);
+    expect(configureMemoryCoreStateMock).toHaveBeenCalledWith(openKeyedStore);
   });
 
   it("delegates raw-hit authorization to the canonical session visibility filter", async () => {

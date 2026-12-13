@@ -5,7 +5,7 @@ import { PassThrough, Readable } from "node:stream";
 import { createWorkspaceMemoryFileClient } from "openclaw/plugin-sdk/agent-workspace-runtime";
 import { afterEach, expect, it, vi } from "vitest";
 import { updateDreamsFile } from "./dreaming-dreams-file.js";
-import { writeDailyDreamingPhaseBlock } from "./dreaming-markdown.js";
+import { replaceDreamingMarkdownFile } from "./dreaming-markdown.js";
 import { serveMemoryFiles } from "./remote/memory-files-worker.js";
 import { appendSessionCorpusText } from "./session-ingestion.js";
 import { commitMemoryContent } from "./short-term-promotion-memory-write.js";
@@ -26,21 +26,14 @@ async function publish(workspaceDir: string, workspaceFileMode?: "0660") {
     content: "# Memory\n",
     workspaceFileMode,
   });
-  const reports = await writeDailyDreamingPhaseBlock({
+  const report = path.join(workspaceDir, "memory/dreaming/light/2026-10-30.md");
+  await replaceDreamingMarkdownFile(
+    report,
+    "# Historical report\n",
     workspaceDir,
     workspaceFileMode,
-    phase: "light",
-    bodyLines: ["- A useful fact."],
-    hasContent: true,
-    nowMs: Date.UTC(2026, 9, 30),
-    timezone: "UTC",
-    storage: { mode: "both", separateReports: true },
-  });
-  return [
-    path.join(workspaceDir, "DREAMS.md"),
-    path.join(workspaceDir, "MEMORY.md"),
-    reports.reportPath!,
-  ];
+  );
+  return [path.join(workspaceDir, "DREAMS.md"), path.join(workspaceDir, "MEMORY.md"), report];
 }
 
 it.skipIf(process.platform === "win32").each([
@@ -83,9 +76,7 @@ it.skipIf(process.platform === "win32").each([
     }
     const corpus = path.join(workspace, "memory", ".dreams", "session-corpus", "2026-10-30.txt");
     await appendSessionCorpusText(corpus, "private input\n");
-    for (const file of [corpus, path.join(workspace, "memory", "2026-10-30.md")]) {
-      expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
-    }
+    expect((await fs.stat(corpus)).mode & 0o777).toBe(0o600);
   },
 );
 

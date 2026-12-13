@@ -19,8 +19,6 @@ import {
   memoryIndexFixture,
 } from "./memory-forget.suite.test-support.js";
 import { seedMemoryForgetSession } from "./memory-forget.test-helpers.js";
-import { runSessionBackfill } from "./session-backfill.js";
-import { readShortTermRecallEntries } from "./short-term-promotion.js";
 
 vi.mock("openclaw/plugin-sdk/process-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("openclaw/plugin-sdk/process-runtime")>();
@@ -385,30 +383,6 @@ describe("memory forget", () => {
     ).resolves.toMatchObject({ originClass: "untrusted" });
     expect(await readText(corpusPath)).toBe(retainedCorpus);
     expect(await h.readEntries(DREAMING_MEMORY_BACKUP_NAMESPACE)).toEqual([backup(retainedMemory)]);
-  });
-
-  it("removes staged backfill entries when their source session is forgotten", async () => {
-    await seedMemoryForgetSession("backfilled");
-    const nowMs = Date.parse("2026-08-26T12:00:00.000Z");
-    const privateFact = "The project launch code is amber-indigo.";
-    await h.append("backfilled", {
-      role: "user",
-      content: privateFact,
-      timestamp: nowMs,
-      __openclaw: { senderIsOwner: true },
-    });
-    const applied = await runSessionBackfill({
-      agentId: "main",
-      workspaceDir: h.workspaceDir,
-      apply: true,
-      nowMs,
-      timezone: "UTC",
-    });
-    expect(applied.stagedEntries).toBe(1);
-    const report = await forget("backfilled");
-    const remaining = await readShortTermRecallEntries({ workspaceDir: h.workspaceDir, nowMs });
-    expect(report.artifacts.shortTermEntries).toBe(1);
-    expect(remaining.map((entry) => entry.snippet)).not.toContain(privateFact);
   });
 
   it("does not purge a dotted-suffix session when an unresolved selector is its prefix", async () => {

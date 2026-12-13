@@ -16,7 +16,7 @@ struct DashboardRouteMapTests {
         DashboardRouteMap.cronJobsPagePath,
         DashboardRouteMap.activityPagePath, DashboardRouteMap.workboardPagePath,
         DashboardRouteMap.skillWorkshopPagePath, DashboardRouteMap.devicesSettingsPath,
-        DashboardRouteMap.dreamingPagePath, DashboardRouteMap.usagePagePath,
+        DashboardRouteMap.usagePagePath,
         DashboardRouteMap.systemsPagePath,
     ])
     func `same-app path validation accepts rooted paths`(_ path: String) {
@@ -51,7 +51,6 @@ struct DashboardRouteMapTests {
         DashboardRouteMap.workboardPagePath,
         DashboardRouteMap.skillWorkshopPagePath,
         DashboardRouteMap.devicesSettingsPath,
-        DashboardRouteMap.dreamingPagePath,
         DashboardRouteMap.usagePagePath,
         DashboardRouteMap.cronJobsPagePath,
     ])

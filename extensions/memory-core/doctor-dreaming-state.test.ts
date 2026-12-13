@@ -14,7 +14,7 @@ import {
   readPhaseSignalStore,
   readStore as readRecallStore,
 } from "./src/short-term-promotion-store.js";
-import { resetMemoryCoreDreamingStateForTests } from "./src/test-helpers.js";
+import { resetMemoryCoreStateForTests } from "./src/test-helpers.js";
 
 const migration = stateMigrations.find((entry) => entry.id === "memory-core-dreams-json-to-sqlite");
 if (!migration) {
@@ -25,12 +25,12 @@ let rootDir = "";
 let workspaceDir = "";
 const { fixture, context, params } = useDoctorWorkspace(
   "openclaw-memory-core-dreaming-",
-  resetMemoryCoreDreamingStateForTests,
+  resetMemoryCoreStateForTests,
 );
 
 beforeEach(() => {
   ({ rootDir, workspaceDir } = fixture);
-  state.configureMemoryCoreDreamingState(context().openPluginStateKeyedStore);
+  state.configureMemoryCoreState(context().openPluginStateKeyedStore);
 });
 const openStore = (namespace: string) =>
   context().openPluginStateKeyedStore({ namespace, maxEntries: 50_000 });

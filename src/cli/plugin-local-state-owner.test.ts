@@ -30,7 +30,7 @@ import { writeFixtureJsonSync } from "./cli-fixtures.test-support.js";
 const fixture = vi.hoisted(() => ({
   external: false,
   callGateway: vi.fn<(options: CallGatewayOptions) => Promise<unknown>>(),
-  executeBatch: vi.fn<() => Promise<ReturnType<typeof backfillExecution>>>(),
+  executeBatch: vi.fn<() => Promise<ReturnType<typeof batchExecution>>>(),
   memoryManager: vi.fn(),
   search: vi.fn<MemorySearchManager["search"]>(),
   searchClose: vi.fn(async () => {}),
@@ -121,7 +121,7 @@ function registerSyntheticPlugin(api: OpenClawPluginApi) {
             minScore?: number;
           },
         ) => {
-          if (operation === "session-backfill") {
+          if (operation === "fixture-batch") {
             await runSyntheticBatches();
           } else if (operation === "search") {
             const result = await runWithLocalStateOwner<MemoryCliSearchOutcome | undefined>({
@@ -196,10 +196,10 @@ function printJson(value: unknown) {
 
 async function runSyntheticBatches() {
   let operationOwnerId: string | undefined;
-  const batches: ReturnType<typeof backfillExecution>["result"][] = [];
+  const batches: ReturnType<typeof batchExecution>["result"][] = [];
   for (;;) {
     const reply = await runWithLocalStateOwner<{
-      execution: ReturnType<typeof backfillExecution>;
+      execution: ReturnType<typeof batchExecution>;
       ownerId: string;
     } | null>({
       method: "fixture.batch.apply.owner",
@@ -236,7 +236,6 @@ let ownerId: string | undefined;
 let registrar: OpenClawPluginCliRegistrar;
 const methods = new Map<string, Parameters<OpenClawPluginApi["registerGatewayMethod"]>[1]>();
 const gatewayConfig = {
-  plugins: { entries: { "memory-core": { config: { dreaming: { enabled: false } } } } },
   agents: { entries: { main: {} } },
   channels: { matrix: { accounts: { ops: { homeserver: "https://gateway.example.org" } } } },
 };
@@ -272,7 +271,7 @@ async function dispatchToGateway(options: CallGatewayOptions) {
   return response[1];
 }
 
-function backfillExecution(
+function batchExecution(
   overrides: { continuation?: { advanced: boolean; hasMore: boolean } } = {},
 ) {
   return {
@@ -325,7 +324,7 @@ beforeEach(() => {
   fixture.matrix.mockClear();
   fixture.config.mockClear();
   fixture.callGateway.mockReset().mockImplementation(dispatchToGateway);
-  fixture.executeBatch.mockReset().mockResolvedValue(backfillExecution());
+  fixture.executeBatch.mockReset().mockResolvedValue(batchExecution());
   fixture.search.mockReset().mockResolvedValue([]);
   fixture.searchClose.mockReset().mockResolvedValue(undefined);
   fixture.memoryManager.mockReset().mockResolvedValue({
@@ -456,7 +455,7 @@ describe("synthetic plugin commands respect the local state owner", () => {
         fixture.executeBatch.mockImplementationOnce(async () => {
           entered.resolve();
           await finish.promise;
-          return backfillExecution();
+          return batchExecution();
         });
       } else if (family === "search") {
         fixture.search.mockImplementationOnce(async () => {
@@ -474,7 +473,7 @@ describe("synthetic plugin commands respect the local state owner", () => {
       const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const operation = runCli(
         family === "memory"
-          ? ["memory", "session-backfill", "--apply", "--json"]
+          ? ["memory", "fixture-batch", "--apply", "--json"]
           : family === "search"
             ? ["memory", "search", "query", "--json"]
             : ["matrix", "verify", "status", "--include-recovery-key", "--json"],
@@ -507,10 +506,10 @@ describe("synthetic plugin commands respect the local state owner", () => {
     },
   );
 
-  it("does not continue a routed backfill locally when its Gateway stops between batches", async () => {
+  it("does not continue a routed batch locally when its Gateway stops between batches", async () => {
     await occupyState();
     fixture.executeBatch.mockResolvedValueOnce(
-      backfillExecution({ continuation: { advanced: true, hasMore: true } }),
+      batchExecution({ continuation: { advanced: true, hasMore: true } }),
     );
     fixture.callGateway.mockImplementationOnce(async (options) => {
       const reply = await dispatchToGateway(options);
@@ -518,7 +517,7 @@ describe("synthetic plugin commands respect the local state owner", () => {
       owner = null;
       return reply;
     });
-    await expect(runCli(["memory", "session-backfill", "--apply", "--json"])).rejects.toThrow(
+    await expect(runCli(["memory", "fixture-batch", "--apply", "--json"])).rejects.toThrow(
       "The selected Gateway is no longer running",
     );
     expect(fixture.executeBatch).toHaveBeenCalledTimes(1);

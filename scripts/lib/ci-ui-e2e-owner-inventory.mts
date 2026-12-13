@@ -22,7 +22,7 @@ const pageStyles = {
   ],
   agents: [
     "ui/src/styles/agents.css",
-    "ui/src/styles/dreams.css",
+    "ui/src/styles/memory-wiki-panel.css",
     "ui/src/styles/settings-controls.css",
     "ui/src/styles/settings.css",
     "ui/src/styles/sidebar-markdown.css",

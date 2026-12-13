@@ -10,7 +10,7 @@ import {
   SHORT_TERM_META_NAMESPACE,
   SHORT_TERM_PHASE_SIGNAL_NAMESPACE,
   SHORT_TERM_RECALL_NAMESPACE,
-  configureMemoryCoreDreamingState,
+  configureMemoryCoreState,
   readMemoryCoreWorkspaceEntries,
 } from "../dreaming-state.js";
 import { resolveConfiguredWorkspaces } from "./doctor-workspaces.js";
@@ -51,7 +51,7 @@ const RETIRED_DREAMING_SOURCES: readonly {
 async function unsupportedDreamingSources(
   params: Parameters<PluginDoctorStateMigration["detectLegacyState"]>[0],
 ): Promise<string[]> {
-  configureMemoryCoreDreamingState(params.context.openPluginStateKeyedStore);
+  configureMemoryCoreState(params.context.openPluginStateKeyedStore);
   const warnings: string[] = [];
   for (const workspaceDir of await resolveConfiguredWorkspaces(params.config, params.env)) {
     const sources = [];

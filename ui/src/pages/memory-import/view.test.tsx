@@ -63,14 +63,6 @@ function createProps(overrides: Partial<MemoryImportProps> = {}): MemoryImportPr
     applyingProviderId: null,
     pendingProviderId: null,
     lastResults: {},
-    backfillAvailable: true,
-    backfillFrom: "",
-    backfillTo: "",
-    backfillBusy: null,
-    readPreview: () => null,
-    backfillProgress: null,
-    backfillRollbackResult: null,
-    backfillRollbackPending: false,
     onSelectAgent: vi.fn(),
     onReplaceExisting: vi.fn(),
     onRefresh: vi.fn(),
@@ -78,13 +70,6 @@ function createProps(overrides: Partial<MemoryImportProps> = {}): MemoryImportPr
     onRequestImport: vi.fn(),
     onConfirmImport: vi.fn(),
     onCancelImport: vi.fn(),
-    onBackfillFromChange: vi.fn(),
-    onBackfillToChange: vi.fn(),
-    onBackfillPreview: vi.fn(),
-    onBackfillApply: vi.fn(),
-    onBackfillRollbackRequest: vi.fn(),
-    onBackfillRollbackConfirm: vi.fn(),
-    onBackfillRollbackCancel: vi.fn(),
     ...overrides,
   };
 }
@@ -212,67 +197,6 @@ describe("renderMemoryImport", () => {
     expect(target?.textContent).toContain("writer");
     target!.click();
     expect(onSelectAgent).toHaveBeenCalledExactlyOnceWith("writer");
-  });
-
-  it.each([
-    {
-      surface: "preview",
-      expectedSummary: "Candidates: 1 · Days: 1",
-      props: {
-        readPreview: () => ({
-          days: 1,
-          candidates: 1,
-          perDay: [{ day: "2026-07-01", candidateCount: 1, sample: ["Bring a notebook."] }],
-          staged: 0,
-          legacyProgress: [{ source: "older-session", firstLine: 3, count: 1 }],
-        }),
-      },
-    },
-    {
-      surface: "progress",
-      expectedSummary: "Added to short-term memory: 1",
-      props: {
-        backfillProgress: {
-          days: 1,
-          candidates: 1,
-          staged: 1,
-          complete: true,
-          hasLegacyMatches: true,
-        },
-      },
-    },
-  ])(
-    "explains legacy omissions alongside the $surface result",
-    ({ surface, expectedSummary, props }) => {
-      const container = renderView(props);
-      const result = expectDefined(
-        container.querySelector(`.memory-import__backfill-${surface}`),
-        `backfill ${surface}`,
-      );
-      expect(result.querySelector("strong")?.textContent).toBe(expectedSummary);
-      expect(result.querySelector(".callout.warn")?.textContent).toBe(
-        "OpenClaw left out some messages to avoid duplicates. It couldn’t tell whether they’d already been imported.",
-      );
-    },
-  );
-
-  it("explains the cursor reset before confirming session backfill rollback", () => {
-    const onBackfillRollbackConfirm = vi.fn();
-    const container = renderView({ backfillRollbackPending: true, onBackfillRollbackConfirm });
-    expect(container.textContent).toContain(
-      "session or REM backfill added to DREAMS.md in this workspace",
-    );
-    expect(container.textContent).toContain("Session backfill cursors are rewound");
-    expect(findButton(container, "memory-backfill-rollback-confirm").disabled).toBe(false);
-    findButton(container, "memory-backfill-rollback-confirm").click();
-    expect(onBackfillRollbackConfirm).toHaveBeenCalledOnce();
-  });
-
-  it("serializes memory imports with backfill mutations", () => {
-    const importing = renderView({ applyingProviderId: "codex" });
-    expect(findButton(importing, "memory-backfill-apply").disabled).toBe(true);
-    const backfilling = renderView({ backfillBusy: "apply" });
-    expect(findButton(backfilling, "memory-import-provider-button").disabled).toBe(true);
   });
 
   it("requires confirmation and explains replacement backups", () => {

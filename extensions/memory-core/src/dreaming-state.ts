@@ -50,17 +50,17 @@ type WriteMemoryCoreWorkspaceEntriesParams<T> = MemoryCoreWorkspaceParams & {
 type WriteMemoryCoreWorkspaceEntryParams<T> = MemoryCoreWorkspaceParams &
   MemoryCoreWorkspaceEntry<T>;
 
-const dreamingState = createPluginRuntimeStore<MemoryCoreOpenKeyedStore>({
-  key: "memory-core:dreaming-state",
-  errorMessage: "memory-core dreaming SQLite state store is not configured",
+const memoryState = createPluginRuntimeStore<MemoryCoreOpenKeyedStore>({
+  key: "memory-core:workspace-state",
+  errorMessage: "memory-core SQLite state store is not configured",
 });
 
-export const configureMemoryCoreDreamingState = dreamingState.setRuntime;
+export const configureMemoryCoreState = memoryState.setRuntime;
 
 export function openMemoryCoreStateStore<T>(
   options: OpenKeyedStoreOptions,
 ): PluginStateKeyedStore<T> {
-  const store = dreamingState.getRuntime()<T>(options);
+  const store = memoryState.getRuntime()<T>(options);
   const assertCurrent = captureMemoryMutationAuthority();
   if (!assertCurrent) {
     return store;

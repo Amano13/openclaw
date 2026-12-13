@@ -38,7 +38,6 @@ import {
 } from "./loader-records.js";
 import { memoryBackendPlan, resolvePluginRegistrationPlan } from "./loader-registration-plan.js";
 import {
-  type AuthorizedDreamingSidecar,
   recordPluginStartupDiagnostics,
   preparePluginLoadRecord,
   prepareRuntimePluginConfig,
@@ -86,7 +85,6 @@ export function* loadRuntimePluginCandidate(params: {
   context: PluginLoadCacheContext;
   options: PluginLoadOptions;
   onlyPluginIdSet: ReadonlySet<string> | null;
-  dreamingSidecar: AuthorizedDreamingSidecar | null;
   validateOnly: boolean;
   registryBuilder: PluginRegistryBuilder;
   loadPluginModule: PluginModuleLoader;
@@ -102,14 +100,13 @@ export function* loadRuntimePluginCandidate(params: {
     manifestRecord,
     context,
     onlyPluginIdSet: params.onlyPluginIdSet,
-    dreamingSidecar: params.dreamingSidecar,
     registry,
     seenIds: state.seenIds,
   });
   if (!prepared) {
     return;
   }
-  const { pluginId, isDreamingSidecar, activationState, enableState, entry, record } = prepared;
+  const { pluginId, activationState, enableState, entry, record } = prepared;
   const finish = () => {
     registry.plugins.push(record);
     state.seenIds.set(pluginId, candidate.origin);
@@ -277,8 +274,7 @@ export function* loadRuntimePluginCandidate(params: {
   if (
     registrationPlan.runRuntimeCapabilityPolicy &&
     candidate.origin === "bundled" &&
-    hasKind(manifestRecord.kind, "memory") &&
-    !isDreamingSidecar
+    hasKind(manifestRecord.kind, "memory")
   ) {
     yield;
     const earlyMemoryDecision = memoryDecisionFor(manifestRecord.kind);
@@ -295,7 +291,7 @@ export function* loadRuntimePluginCandidate(params: {
   if (!context.shouldLoadModules && registrationPlan.runRuntimeCapabilityPolicy) {
     yield;
     const memoryDecision = memoryDecisionFor(record.kind);
-    if (!memoryDecision.enabled && !isDreamingSidecar && !asBackend) {
+    if (!memoryDecision.enabled && !asBackend) {
       disableMemoryPlugin(memoryDecision.reason);
       return;
     }
@@ -303,7 +299,7 @@ export function* loadRuntimePluginCandidate(params: {
       state.selectedMemoryPluginId = record.id;
       state.memorySlotMatched = true;
       record.memorySlotSelected = true;
-    } else if (asBackend && !isDreamingSidecar && hasKind(record.kind, "memory")) {
+    } else if (asBackend && hasKind(record.kind, "memory")) {
       record.memoryBackend = true;
     }
   }
@@ -580,7 +576,7 @@ export function* loadRuntimePluginCandidate(params: {
     if (hasKind(record.kind, "memory") && memorySlot === record.id) {
       state.memorySlotMatched = true;
     }
-    if (registrationPlan.runRuntimeCapabilityPolicy && !isDreamingSidecar) {
+    if (registrationPlan.runRuntimeCapabilityPolicy) {
       const memoryDecision = memoryDecisionFor(record.kind);
       if (!memoryDecision.enabled && asBackend) {
         registrationPlan = memoryBackendPlan();

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { updateDreamsFile } from "./dreaming-dreams-file.js";
 import {
   readMemoryCoreWorkspaceEntries,
   writeMemoryCoreWorkspaceEntries,
@@ -14,14 +13,6 @@ type ConsolidationBackup = {
   createdAt: string;
   content: string;
   contentHash: string;
-};
-
-export type MemoryConsolidationResult = {
-  content: string;
-  added: number;
-  merged: number;
-  superseded: number;
-  highlights: string[];
 };
 
 export function readMemoryPreimages(workspaceDir: string) {
@@ -63,49 +54,4 @@ export async function storeMemoryPreimage(params: {
     retainedEntryKeys: new Set([...retainedKeys, ...params.retainedEntryKeys]),
   });
   return retainedKeys;
-}
-
-async function appendConsolidationHistory(
-  workspaceDir: string,
-  nowMs: number,
-  bodyLines: string[],
-): Promise<void> {
-  const timestamp = new Date(nowMs).toISOString();
-  await updateDreamsFile({
-    workspaceDir,
-    updater: (existing) => {
-      const heading = "## Memory Consolidation History";
-      const base = existing.includes(heading)
-        ? existing.trimEnd()
-        : `${existing.trimEnd()}${existing.trim() ? "\n\n" : ""}${heading}`;
-      return {
-        content: `${base}\n\n### ${timestamp}\n\n${bodyLines.join("\n")}\n`,
-        result: undefined,
-      };
-    },
-  });
-}
-
-export async function appendConsolidationSummary(params: {
-  workspaceDir: string;
-  result: MemoryConsolidationResult;
-  nowMs: number;
-}): Promise<void> {
-  await appendConsolidationHistory(params.workspaceDir, params.nowMs, [
-    `- Added: ${params.result.added}`,
-    `- Merged: ${params.result.merged}`,
-    `- Superseded: ${params.result.superseded}`,
-    ...params.result.highlights,
-  ]);
-}
-
-export async function appendConsolidationSkippedSummary(params: {
-  workspaceDir: string;
-  nowMs: number;
-  reason: string;
-}): Promise<void> {
-  await appendConsolidationHistory(params.workspaceDir, params.nowMs, [
-    `- Rewrite skipped: ${params.reason}.`,
-    "- Fallback: append-only promotion.",
-  ]);
 }

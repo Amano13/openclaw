@@ -1,10 +1,5 @@
 import type { MigrationsMemoryApplyResult } from "../../../../packages/gateway-protocol/src/schema/migrations.js";
 import type { ApplicationContext } from "../../app/context-types.ts";
-import type {
-  SessionBackfillGatewayResult,
-  SessionBackfillProgress,
-  SessionBackfillRollbackResult,
-} from "./view-types.ts";
 
 export type MemoryImportClient = NonNullable<ApplicationContext["gateway"]["snapshot"]["client"]>;
 
@@ -24,12 +19,4 @@ export type MemoryImportState = {
   applyingProviderId: string | null;
   pendingImport: PendingMemoryImport | null;
   lastResults: Record<string, MigrationsMemoryApplyResult>;
-  backfillFrom: string;
-  backfillTo: string;
-  backfillBusy: "preview" | "apply" | "rollback" | null;
-  backfillPreviewError: string | null;
-  backfillPreview: SessionBackfillGatewayResult | null;
-  backfillProgress: SessionBackfillProgress | null;
-  backfillRollbackResult: SessionBackfillRollbackResult | null;
-  backfillRollbackTarget: { client: MemoryImportClient; agentId: string } | null;
 };

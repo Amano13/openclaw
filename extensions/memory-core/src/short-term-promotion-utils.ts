@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { MemoryEntryProvenance } from "openclaw/plugin-sdk/memory-core-host-runtime-files";
-import { DEFAULT_MEMORY_DEEP_DREAMING_MAX_PROMOTED_SNIPPET_TOKENS } from "openclaw/plugin-sdk/memory-core-host-status";
 import {
-  asFiniteNumberInRange,
   asNonNegativeFiniteNumber,
   parseDateStringTimestampMs,
 } from "openclaw/plugin-sdk/number-runtime";
@@ -17,14 +15,7 @@ import {
 } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { truncateUtf16Safe } from "openclaw/plugin-sdk/text-utility-runtime";
 import { deriveConceptTags, MAX_CONCEPT_TAGS } from "./concept-vocabulary.js";
-import {
-  DEFAULT_PROMOTION_MIN_RECALL_COUNT,
-  DEFAULT_PROMOTION_MIN_SCORE,
-  DEFAULT_PROMOTION_MIN_UNIQUE_QUERIES,
-  type PromotionThresholdOptions,
-  type ShortTermRecallEntry,
-  type ShortTermRecallStore,
-} from "./short-term-promotion-types.js";
+import type { ShortTermRecallEntry, ShortTermRecallStore } from "./short-term-promotion-types.js";
 
 const GENERIC_DAY_HEADING_RE =
   /^(?:(?:mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)(?:,\s+)?)?(?:(?:jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{4}[/-]\d{2}[/-]\d{2})$/i;
@@ -57,23 +48,6 @@ export function clampScore(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-export function resolvePromotionThresholds(options: PromotionThresholdOptions) {
-  return {
-    minScore:
-      asFiniteNumberInRange(Number(options.minScore), { min: 0, max: 1 }) ??
-      DEFAULT_PROMOTION_MIN_SCORE,
-    minRecallCount: toFiniteNonNegativeInt(
-      options.minRecallCount,
-      DEFAULT_PROMOTION_MIN_RECALL_COUNT,
-    ),
-    minUniqueQueries: toFiniteNonNegativeInt(
-      options.minUniqueQueries,
-      DEFAULT_PROMOTION_MIN_UNIQUE_QUERIES,
-    ),
-    maxAgeDays: toFiniteNonNegativeInt(options.maxAgeDays, -1),
-  };
-}
-
 export function isGenericDailyHeading(heading: string): boolean {
   const normalized = heading.trim().replace(/\s+/g, " ");
   return (
@@ -85,38 +59,6 @@ export function isGenericDailyHeading(heading: string): boolean {
 
 export function normalizeSnippet(raw: string): string {
   return raw.trim().replace(/\s+/g, " ");
-}
-
-const PROMOTED_SNIPPET_CHARS_PER_TOKEN_ESTIMATE = 4;
-
-function truncatePromotedSnippet(snippet: string, maxTokens: number): string {
-  const limit =
-    toFiniteNonNegativeInt(maxTokens, DEFAULT_MEMORY_DEEP_DREAMING_MAX_PROMOTED_SNIPPET_TOKENS) *
-    PROMOTED_SNIPPET_CHARS_PER_TOKEN_ESTIMATE;
-  if (limit === 0 || snippet.length <= limit) {
-    return snippet;
-  }
-  const hardLimit = truncateUtf16Safe(snippet, limit);
-  const sentenceBoundary = Math.max(
-    hardLimit.lastIndexOf(". "),
-    hardLimit.lastIndexOf("! "),
-    hardLimit.lastIndexOf("? "),
-  );
-  const wordBoundary = hardLimit.lastIndexOf(" ");
-  const cutAt =
-    sentenceBoundary >= Math.floor(limit * 0.55)
-      ? sentenceBoundary + 1
-      : wordBoundary >= Math.floor(limit * 0.65)
-        ? wordBoundary
-        : limit;
-  return `${hardLimit.slice(0, cutAt).trimEnd()}...`;
-}
-
-export function formatPromotedSnippetForMemory(rawSnippet: string, maxTokens: number): string {
-  const normalized = normalizeSnippet(rawSnippet || "(no snippet captured)")
-    .replace(/^[-*+] +/, "")
-    .trim();
-  return truncatePromotedSnippet(normalized || "(no snippet captured)", maxTokens);
 }
 
 function normalizeProjectKeyList(value: unknown): string | undefined {

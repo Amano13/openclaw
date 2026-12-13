@@ -11,10 +11,8 @@ import {
   readFiniteNumberParam,
   readPositiveIntegerParam,
   readStringParam,
-  resolveMemoryDreamingPluginConfig,
 } from "openclaw/plugin-sdk/memory-core-host-runtime-core";
 import type { MemorySearchResult } from "openclaw/plugin-sdk/memory-core-host-runtime-files";
-import { resolveMemoryDreamingConfig } from "openclaw/plugin-sdk/memory-core-host-status";
 import { raceWithTimeout } from "openclaw/plugin-sdk/time-runtime";
 import {
   attemptMemoryCorpus,
@@ -59,7 +57,6 @@ type MemorySearchToolQueryDebug = NonNullable<
 >;
 type PrimaryMemorySearchValue = {
   results: MemorySearchResult[];
-  workspaceDir?: string;
   provider?: string;
   model?: string;
   fallback?: unknown;
@@ -370,7 +367,6 @@ export function createMemorySearchTool(options: MemoryToolOptions) {
             ...attempted,
             value: {
               results: executed.rawResults,
-              workspaceDir: status.workspaceDir,
               provider: status.provider,
               model: status.model,
               fallback: status.fallback,
@@ -445,22 +441,6 @@ export function createMemorySearchTool(options: MemoryToolOptions) {
                   sessionKey: options.agentSessionKey,
                 }),
               );
-              const dreaming = resolveMemoryDreamingConfig({
-                pluginConfig: resolveMemoryDreamingPluginConfig(cfg),
-                cfg,
-              });
-              if ((memory?.outcome === "ok" || memory?.outcome === "partial") && dreaming.enabled) {
-                const recall = {
-                  workspaceDir: memoryValue?.workspaceDir,
-                  query,
-                  results: recalled,
-                  nowMs: Date.now(),
-                  timezone: dreaming.timezone,
-                };
-                void import("./short-term-promotion-record.js")
-                  .then(({ recordShortTermRecalls }) => recordShortTermRecalls(recall))
-                  .catch(() => {});
-              }
               const attempts = [
                 ...((requestedCorpus === "all" || memory?.outcome === "partial") && memory
                   ? [memory]

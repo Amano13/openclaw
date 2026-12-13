@@ -36,9 +36,9 @@ import {
 import * as cpuRuntime from "./memory/manager-cpu-worker-runtime.js";
 import { buildPromotionMarker } from "./short-term-promotion-memory-write.js";
 import {
-  configureMemoryCoreDreamingStateForTests,
+  configureMemoryCoreStateForTests,
   readMemoryForgetTombstonesForTest,
-  resetMemoryCoreDreamingStateForTests,
+  resetMemoryCoreStateForTests,
   seedMemoryForgetTombstones,
 } from "./test-helpers.js";
 
@@ -67,12 +67,12 @@ describe("memory entry origins", () => {
       await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-memory-origin-")),
     );
     vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
-    await configureMemoryCoreDreamingStateForTests();
+    await configureMemoryCoreStateForTests();
     await fs.mkdir(path.dirname(databasePath()), { recursive: true });
   });
 
   afterEach(async () => {
-    resetMemoryCoreDreamingStateForTests();
+    resetMemoryCoreStateForTests();
     await closeOpenClawAgentDatabasesAsync(stateDir);
     closeOpenClawAgentDatabasesForTest();
     await closeOpenClawStateDatabaseAsync();
