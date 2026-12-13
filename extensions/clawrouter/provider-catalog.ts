@@ -469,7 +469,7 @@ function buildRoutedModel(
       thinkingLevelMap[level] = supported.has(effort) ? effort : null;
     }
   }
-  const permittedTiers =
+  const responsesOffer =
     provider.id === "openai" && api === "openai-responses"
       ? provider.httpOffers.find(
           (offer) =>
@@ -478,8 +478,9 @@ function buildRoutedModel(
             offer.endpoint === endpoint &&
             offer.requestFormat === "openai.responses" &&
             offer.methods.includes("POST"),
-        )?.permittedServiceTiers
+        )
       : undefined;
+  const permittedTiers = responsesOffer?.permittedServiceTiers;
   const serviceTiers = Array.isArray(pricing?.serviceTiers)
     ? normalizeTrimmedStringList(pricing.serviceTiers.map((tier) => asOptionalRecord(tier)?.id))
     : undefined;
@@ -550,6 +551,14 @@ function buildRoutedModel(
         ? Math.min(endpointMaxTokens, pricingMaxTokens)
         : (endpointMaxTokens ?? pricingMaxTokens ?? DEFAULT_MAX_TOKENS),
     params: {
+      ...(id === "openai/gpt-6.3-astra" &&
+      upstream === "gpt-6.3-astra" &&
+      responsesOffer?.url === `${rootUrl}/v1/responses` &&
+      responsesOffer.model?.upstream === upstream &&
+      nativeFacts?.family === "openai" &&
+      nativeFacts.input?.includes("text")
+        ? { dictationAudio: true }
+        : {}),
       [ROUTE_METADATA_KEY]: {
         api,
         baseUrl,

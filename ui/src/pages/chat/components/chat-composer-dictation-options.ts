@@ -29,6 +29,19 @@ export function createComposerDictationOptions(
         }
       });
     },
+    onRecording: (transcript: string, audio?: string) => {
+      if (state.composerTextarea?.value !== transcript) {
+        return;
+      }
+      state.updatePresentation((current) => {
+        current.recording = {
+          draftKey: composerDraftKey(props),
+          transcript,
+          audio,
+          included: false,
+        };
+      });
+    },
     onCommit: async (
       transcript: string,
       late?: true,

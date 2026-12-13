@@ -541,6 +541,14 @@ export async function prepareEmbeddedAttemptTransport(input: {
   let deferredToolEntries: readonly { name: string }[] | undefined;
   let deferredToolNames: ReadonlySet<string> | undefined;
   session.agent.streamFn = (model, context, options) => {
+    if (
+      attempt.takeDictationAudio &&
+      (model.provider !== "clawrouter" ||
+        model.id !== "openai/gpt-6.3-astra" ||
+        model.api !== "openai-responses")
+    ) {
+      throw new Error("This model cannot receive dictation audio. Send again as text.");
+    }
     const entries = input.getDeferredToolEntries?.();
     if (entries !== deferredToolEntries) {
       deferredToolEntries = entries;
@@ -548,6 +556,7 @@ export async function prepareEmbeddedAttemptTransport(input: {
     }
     const providerOptions = {
       ...options,
+      ...(attempt.takeDictationAudio ? { takeDictationAudio: attempt.takeDictationAudio } : {}),
       openclawThinkingExplicit: attempt.thinkingExplicit,
       ...(providerInput ? { [PROVIDER_MODEL_INPUT]: providerInput } : {}),
       ...(deferredToolNames ? { [PROVIDER_DEFERRED_TOOL_NAMES]: deferredToolNames } : {}),

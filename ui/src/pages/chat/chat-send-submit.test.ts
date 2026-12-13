@@ -1044,3 +1044,22 @@ describe("handleSendChat session ownership", () => {
     expect(listStoredChatOutboxes(host)[0]?.queue[0]?.text).toBe("Alice offline input");
   });
 });
+
+it("does not replay a dictated message as text after losing its acknowledgment", async () => {
+  const reply = createDeferred<unknown>();
+  const host = makeChatHost({
+    chatMessage: "Voice draft",
+    requestHandlers: { "chat.send": () => reply.promise },
+  });
+  const sending = handleSendChat(host, undefined, { dictationAudio: "recording" });
+  expect(findChatSendPayload(host)).toMatchObject({ dictationAudio: "recording" });
+  host.connected = false;
+  reply.reject(new Error("connection closed"));
+  expect(await sending).toBe(false);
+  expect(host.chatMessage).toBe("Voice draft");
+  expect(host.chatError).toContain("Check the conversation");
+  host.connected = true;
+  await resumeStoredChatOutboxes(host);
+  expectRequestCounts(host.request, { "chat.send": 1 });
+  expect(listStoredChatOutboxes(host)).toEqual([]);
+});

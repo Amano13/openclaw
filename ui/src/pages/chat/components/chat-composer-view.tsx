@@ -555,6 +555,38 @@ export function renderChatComposerView(
               {props.sessionAdmitted === false ? undefined : (
                 <McpAppContextStrip sessionKey={props.sessionKey} agentId={props.currentAgentId} />
               )}
+              <Show when={context().currentRecording}>
+                <div class="agent-chat__composer-actions">
+                  <Show
+                    when={context().supportsRecording || context().currentRecording?.included}
+                    fallback={<span>{t("chat.composer.dictationAudioUnavailable")}</span>}
+                  >
+                    <button
+                      type="button"
+                      class="btn btn--sm"
+                      aria-pressed={context().currentRecording?.included ? "true" : "false"}
+                      onClick={() =>
+                        state.updatePresentation((current) => {
+                          if (current.recording) {
+                            current.recording.included = !current.recording.included;
+                          }
+                        })
+                      }
+                    >
+                      {context().currentRecording?.included
+                        ? t("chat.composer.removeDictationAudio")
+                        : t("chat.composer.includeDictationAudio")}
+                    </button>
+                    <span>
+                      {context().currentRecording?.included
+                        ? context().supportsRecording
+                          ? t("chat.composer.dictationAudioAttached")
+                          : t("chat.composer.dictationAudioBlocked")
+                        : t("chat.composer.dictationTextOnly")}
+                    </span>
+                  </Show>
+                </div>
+              </Show>
               <AttachmentPreview {...props} readRevision={context().attachmentReadRevision} />
               <AttachmentReadStatus
                 videoStatus={context().runControlsProps.videoPreparationStatus?.message}

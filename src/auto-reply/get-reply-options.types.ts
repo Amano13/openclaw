@@ -170,6 +170,7 @@ export type GetReplyOptions = {
     senders: WeakMap<HistoryEntry, readonly string[]>;
     includesSender: (senderIds: readonly string[]) => boolean;
   };
+  takeDictationAudio?: () => string | undefined;
   providerReviewAcknowledgment?: import("../sessions/provider-review.js").ProviderReviewAcknowledgment;
   groupThreadReplyFormatter?: (
     text: string,

@@ -655,6 +655,9 @@ export class ChatPaneRuntime extends ChatPaneLayoutRender {
       onGoalAction: bindChatGoalActions(state, selectedSession?.goal, isCurrentAgent),
       goalDraftMode: state.chatGoalDraftMode ?? null,
       currentSessionId: state.currentSessionId,
+      reconnectResumePending: Boolean(
+        state.currentSessionId && state.reconnectResumeSessionId === state.currentSessionId.trim(),
+      ),
       onGoalDraftModeChange: this.chatState.setGoalDraftMode,
       onGoalSubmit: nativeConversation
         ? (draft, submissionAction) => submitChatGoalDraft(state, draft, submissionAction)

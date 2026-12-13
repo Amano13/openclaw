@@ -8,7 +8,6 @@ import {
   providerToolResultObserver,
   type BaseOpenAIStreamOptions,
 } from "../provider-options.js";
-import { prepareModelRequestBody } from "../transports/model-request-body.js";
 import { isNativeOpenAIEndpoint } from "../transports/openai-completions-compat.js";
 import {
   responsesServiceTierObserver,
@@ -18,6 +17,7 @@ import { ResponsesStreamFailure } from "../transports/openai-responses-debug.js"
 import type { OpenAIResponsesReplayMode } from "../transports/openai-responses-item-recovery.js";
 import { normalizeOpenAIServiceTier } from "../transports/openai-responses-payload-policy.js";
 import {
+  prepareResponsesBody,
   createResponsesStreamWithRecovery,
   createResponsesItemConflictRecovery,
 } from "../transports/openai-responses-replay-internal.js";
@@ -190,7 +190,10 @@ export async function runResponsesStreamLifecycle<TApi extends Api>(params: {
   model: Model<TApi>;
   output: AssistantMessage;
   context?: Pick<Context, "tools">;
-  options?: Pick<StreamOptions, "signal" | "timeoutMs" | "onPayload" | "onResponse" | "sessionId"> &
+  options?: Pick<
+    StreamOptions,
+    "signal" | "timeoutMs" | "onPayload" | "onResponse" | "sessionId" | "takeDictationAudio"
+  > &
     Pick<
       BaseOpenAIStreamOptions,
       "authProfileId" | "openclawCodeModeToolSurface" | "openclawCodeModeAllowedHostedToolTypes"
@@ -215,7 +218,7 @@ export async function runResponsesStreamLifecycle<TApi extends Api>(params: {
     itemRecovery = createResponsesItemConflictRecovery(output, model, options);
     const recovery = itemRecovery;
     const client = await params.createClient(model);
-    const encodeBody = prepareModelRequestBody(options);
+    const encodeBody = prepareResponsesBody(model, options);
     const buildRequest = async (replayMode?: OpenAIResponsesReplayMode) => {
       let request = params.buildParams(model, replayMode);
       const nextRequest = await awaitProviderLifecycleCallback(

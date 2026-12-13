@@ -110,6 +110,34 @@ export function createChatComposerContext(
     state.composerComposing && composition?.key === draftKey
       ? composition.value
       : (props.getDraft?.() ?? props.draft);
+  const recording = state.presentation.recording;
+  const currentRecording =
+    recording?.draftKey === draftKey && recording.transcript === visibleDraft
+      ? recording
+      : undefined;
+  const supportsRecording = Boolean(
+    currentRecording?.audio &&
+    !isBusy &&
+    !props.queue.length &&
+    !props.replyTarget &&
+    !runWorking &&
+    !props.attachments?.length &&
+    props.connected &&
+    !props.reconnectResumePending &&
+    !props.modelSwitching &&
+    !props.goalDraftMode &&
+    !props.suggestionComposer &&
+    !visibleDraft.trimStart().startsWith("/") &&
+    props.selectedSession?.modelProvider === "clawrouter" &&
+    props.selectedSession.model === "openai/gpt-6.3-astra" &&
+    props.modelCatalog.some(
+      (m) =>
+        m.provider === props.selectedSession?.modelProvider &&
+        m.id === props.selectedSession?.model &&
+        m.available === true &&
+        m.dictationAudio === true,
+    ),
+  );
   state.composerInputRef ??= (element?: Element) => {
     state.composerInput = replaceComposerPopoverAnchor(state.composerInput, element);
   };
@@ -238,6 +266,7 @@ export function createChatComposerContext(
 
   const canSubmitDraft = (draft: string) =>
     props.canSend &&
+    (!currentRecording?.included || (supportsRecording && draft === currentRecording.transcript)) &&
     (!props.modelRequiredReason ||
       (!goalComposer.active &&
         (props.getAttachments?.() ?? props.attachments ?? []).length === 0 &&
@@ -302,7 +331,18 @@ export function createChatComposerContext(
       void goalComposer.submit(submissionAction);
       return true;
     }
-    const completion = props.onSend(followUpModeOverride, submissionAction);
+    const audio =
+      supportsRecording && currentRecording?.included && draft === currentRecording.transcript
+        ? currentRecording.audio
+        : undefined;
+    if (recording && !audio) {
+      state.updatePresentation((current) => {
+        current.recording = undefined;
+      });
+    }
+    const completion = audio
+      ? props.onSend(followUpModeOverride, submissionAction, audio)
+      : props.onSend(followUpModeOverride, submissionAction);
     syncComposerDraftAfterSend(state.composerTextarea);
     if (completion) {
       void completion.then(settleSubmittedCommandMenus, () => undefined);
@@ -529,6 +569,9 @@ export function createChatComposerContext(
   );
   const dictation = props.gatewayClient || props.onToggleRealtimeTalk ? voice.dictation : undefined;
   const handleDictationStart = () => {
+    state.updatePresentation((current) => {
+      current.recording = undefined;
+    });
     interaction.setError(null);
     const target = state.composerTextarea;
     state.dictationSelection = {
@@ -610,6 +653,8 @@ export function createChatComposerContext(
     attachmentReadRevision: props.attachmentReadRevision ?? props.attachmentReads?.revision,
     canCompose,
     showAbortableUi,
+    currentRecording,
+    supportsRecording,
     visibleDraft,
     slashArgsHint,
     submitQueued: queuedSubmit.submitQueued,

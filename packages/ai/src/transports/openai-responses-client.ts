@@ -58,6 +58,7 @@ import {
 import { supportsResponsesReasoningUpdate } from "./openai-responses-reasoning-update.js";
 import {
   createOpenAIResponsesAssistantOutput,
+  prepareResponsesBody,
   createResponsesStreamWithRecovery,
   createResponsesItemConflictRecovery,
 } from "./openai-responses-replay-internal.js";
@@ -147,7 +148,10 @@ function createResponsesTransportExecutor(config: {
           model,
           persistent ? "sse" : responsesOptions?.transport,
         );
-        const encodeBody = prepareModelRequestBody(websocketMode ? undefined : options);
+        if (options?.takeDictationAudio && (websocketMode || persistent)) {
+          throw new Error("Dictation audio requires a standard HTTP Responses turn.");
+        }
+        const encodeBody = prepareResponsesBody(model, websocketMode ? undefined : options);
         const turnState = resolveProviderTransportTurnState(model, {
           sessionId: options?.sessionId,
           turnId: randomUUID(),

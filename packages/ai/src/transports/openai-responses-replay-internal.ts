@@ -29,6 +29,66 @@ import { log } from "./openai-transport-shared.js";
 import { decodeSseFrames } from "./transport-stream-shared.js";
 import { redactIdentifier } from "./transport-utils.js";
 
+export function prepareResponsesBody(
+  model: Model,
+  options?: Pick<BaseOpenAIStreamOptions, "takeDictationAudio">,
+) {
+  const takeAudio = options?.takeDictationAudio;
+  if (!takeAudio) {
+    return prepareModelRequestBody(options);
+  }
+  let initial = true;
+  const encodeBody = prepareModelRequestBody(options, (payload) => {
+    if (
+      model.provider !== "clawrouter" ||
+      model.id !== "openai/gpt-6.3-astra" ||
+      model.api !== "openai-responses" ||
+      model.params?.dictationAudio !== true
+    ) {
+      throw new Error("Dictation audio is unavailable for this route. Send again as text.");
+    }
+    const audio = initial ? takeAudio() : undefined;
+    initial = false;
+    if (!isRecord(payload) || !Array.isArray(payload.input)) {
+      throw new Error("Missing dictation input.");
+    }
+    const tail: unknown = payload.input.at(-1);
+    if (!audio && isRecord(tail) && tail.type === "function_call_output") {
+      return payload;
+    }
+    if (
+      !audio ||
+      !isRecord(tail) ||
+      tail.role !== "user" ||
+      !Array.isArray(tail.content) ||
+      !tail.content.some((part) => isRecord(part) && part.type === "input_text")
+    ) {
+      throw new Error("Dictation audio cannot be replayed. Send again as text.");
+    }
+    return {
+      ...payload,
+      store: false,
+      input: [
+        ...payload.input.slice(0, -1),
+        {
+          ...tail,
+          content: [
+            ...tail.content,
+            { type: "input_audio", audio_url: `data:audio/wav;base64,${audio}` },
+          ],
+        },
+      ],
+    };
+  });
+  return async (payload: unknown) => {
+    const encoded = await encodeBody(payload);
+    if (encoded.body.byteLength > 32_000_000) {
+      throw new Error("Request with audio exceeds 32 MB. Send again as text.");
+    }
+    return encoded;
+  };
+}
+
 type ResponsesClientLike = ReturnType<typeof createOpenAIResponsesClient>;
 
 function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {

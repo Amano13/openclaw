@@ -44,6 +44,7 @@ export function buildBaseOptions(
     sessionId: options?.sessionId,
     promptCacheKey: options?.promptCacheKey,
     headers: options?.headers,
+    ...(options?.takeDictationAudio ? { takeDictationAudio: options.takeDictationAudio } : {}),
     onPayload: options?.onPayload,
     onResponse: options?.onResponse,
     onProviderWait: options?.onProviderWait,
