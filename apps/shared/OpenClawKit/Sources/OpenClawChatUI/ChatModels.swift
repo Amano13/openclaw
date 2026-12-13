@@ -662,6 +662,7 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var isTruncated = false
     public internal(set) var role: String
     #if os(iOS)
+    var presentationMCPConnectActions: [ChatMCPConnectAction] = []
     private var decodedNestedToolActivity = false
     #endif
 

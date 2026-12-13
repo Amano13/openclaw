@@ -441,6 +441,9 @@ extension ChatTranscriptPresentation.Inputs {
             runDurations: runDurations,
             isMessageVisible: isMessageVisible)
         let inspectionRows = rows
+        #if os(iOS)
+        if !self.history.searchActive { ChatMCPConnectAction.attach(to: &rows) }
+        #endif
         var narratedStretch: (run: String, messages: Set<UUID>)?
         if state.collapsesWork {
             var liveToolRunIDs = state.activeRunIDs

@@ -1040,6 +1040,9 @@ public protocol OpenClawChatTransport: Sendable {
 
     func loadSourceContext() async -> OpenClawChatSourceContext?
     func loadSourceFavicon(host: String) async -> CGImage?
+    #if os(iOS)
+    func loadMCPPluginIcons(serverNames: [String]) async -> [String: Data]
+    #endif
 
     func releaseActiveSessionSubscription() async
     func setActiveSessionKey(_ sessionKey: String) async throws
@@ -1074,6 +1077,12 @@ extension OpenClawChatTransport {
     public func loadSourceFavicon(host _: String) async -> CGImage? {
         nil
     }
+
+    #if os(iOS)
+    public func loadMCPPluginIcons(serverNames _: [String]) async -> [String: Data] {
+        [:]
+    }
+    #endif
 
     public func scoped(toAgentID _: String) -> (any OpenClawChatTransport)? {
         nil
