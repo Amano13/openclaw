@@ -43,6 +43,7 @@ struct ChatProTab: View {
     @State private var showsShare = false
     @State private var linkedAutomation: AutomationLinkTarget?
     @State private var linkedSession: OpenClawChatSessionLink?
+    @State private var unavailableSessionLink: OpenClawChatSessionLink?
     var selectLinkedSession: ((OpenClawChatSessionEntry) -> Void)?
     @State private var checkoutChanges: (read: ChatInfoCheckoutRead, value: ChatInfoCheckoutChanges)?
 
@@ -104,6 +105,34 @@ struct ChatProTab: View {
         return false
     }
 
+    private var sessionLinkAvailability: (@MainActor (URL) -> Bool?)? {
+        guard self.selectLinkedSession != nil else { return nil }
+        return { url in
+            self.appModel.transcriptSessionLink(url).map { $0 != self.unavailableSessionLink }
+        }
+    }
+
+    private func openLinkedSession() async {
+        guard let link = self.linkedSession, let model = self.viewModel else { return }
+        let source = model.currentSessionTarget
+        let result: Result<OpenClawChatSessionEntry?, Error>
+        do {
+            result = try await .success(self.appModel.readLinkedSession(link, model: model))
+        } catch {
+            result = .failure(error)
+        }
+        guard !Task.isCancelled else { return }
+        self.linkedSession = nil
+        guard self.viewModel === model, model.currentSessionTarget == source else { return }
+        if case .success(nil) = result { self.unavailableSessionLink = link }
+        if case let .success(entry?) = result, !self.isAttachmentOwnerPinned, !self.isGatewayTransitionPending {
+            self.unavailableSessionLink = nil
+            self.selectLinkedSession?(entry)
+        } else {
+            self.appModel.toasts.post(.failure(String(localized: "Couldn’t open this session.")))
+        }
+    }
+
     private var content: some View {
         self.chatSurface
             .background {
@@ -138,6 +167,7 @@ struct ChatProTab: View {
             .environment(
                 \.openClawForwardedSession,
                 self.selectLinkedSession == nil ? nil : { self.linkedSession = $0 })
+            .environment(\.openClawChatSessionLinkAvailable, self.sessionLinkAvailability)
             .environment(\.openURL, OpenURLAction { url in
                 if self.selectLinkedSession != nil, let link = self.appModel.transcriptSessionLink(url) {
                     self.linkedSession = link
@@ -147,19 +177,7 @@ struct ChatProTab: View {
                 self.linkedAutomation = AutomationLinkTarget(id: job)
                 return .handled
             })
-            .task(id: self.linkedSession) {
-                guard let link = self.linkedSession, let model = self.viewModel else { return }
-                let source = model.currentSessionTarget
-                let entry = try? await self.appModel.readLinkedSession(link, model: model)
-                guard !Task.isCancelled else { return }
-                self.linkedSession = nil
-                guard self.viewModel === model, model.currentSessionTarget == source else { return }
-                if let entry, !self.isAttachmentOwnerPinned, !self.isGatewayTransitionPending {
-                    self.selectLinkedSession?(entry)
-                } else {
-                    self.appModel.toasts.post(.failure(String(localized: "Couldn’t open this session.")))
-                }
-            }
+            .task(id: self.linkedSession) { await self.openLinkedSession() }
             .sheet(item: self.$linkedAutomation) { link in
                 NavigationStack {
                     AutomationsScreen(gatewayID: self.appModel.chatTranscriptCacheGatewayID, initialJobID: link.id)
@@ -191,9 +209,11 @@ struct ChatProTab: View {
                 self.checkoutChanges = (read, changes)
             }
             .onChange(of: self.viewModel?.currentSessionTarget) { _, target in
+                self.unavailableSessionLink = nil
                 if let visit = self.infoVisit, target != visit.target { self.infoVisit = nil }
             }
             .onChange(of: self.appModel.chatPresentation.presentationID) { _, _ in
+                self.unavailableSessionLink = nil
                 if let visit = self.infoVisit, self.viewModel !== visit.model { self.infoVisit = nil }
             }
             .sheet(isPresented: self.$showsPeople) {
