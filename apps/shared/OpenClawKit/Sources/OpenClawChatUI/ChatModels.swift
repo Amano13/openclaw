@@ -587,6 +587,7 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
         let truncated: Bool?
         let tokensBefore: Double?
         let tokensAfter: Double?
+        var catalogSource: Bool?
         var importedFrom: String?
         var senderIdentity: AnyCodable?
         var senderId: String?
@@ -651,6 +652,8 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
     public var isTruncated = false
     public internal(set) var role: String
     #if os(iOS)
+    var installerAutomationReceipt: ChatAutomationReceipt?
+    var createdAutomations: [OpenClawCreatedAutomation]?
     private var decodedNestedToolActivity = false
     #endif
 
@@ -929,6 +932,15 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
                     mimeType: mimeType,
                     fileName: (mediaPath as NSString).lastPathComponent)
             }
+        #if os(iOS)
+        if self.role == "assistant", self.provider == "openclaw", self.model == "gateway-injected",
+           decodedContent.count == 1, let type = decodedContent.first?.type,
+           ["automation_creation_plan", "automation_creation_result"].contains(type)
+        {
+            self.installerAutomationReceipt = (try? container.decode([ChatAutomationReceipt].self, forKey: .content))?
+                .first
+        }
+        #endif
         self.content = Self.preparingLocalImages(decodedContent + mediaAttachments + audioAttachments, for: self.role)
         self.isTruncated = decodedOpenClaw?.truncated == true || decodedContent.contains { content in
             content.text?.contains(Self.transcriptTruncationMarker) == true
@@ -1007,6 +1019,7 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
                     truncated: self.isTruncated ? true : nil,
                     tokensBefore: self.historyMarker?.tokensBefore,
                     tokensAfter: self.historyMarker?.tokensAfter,
+                    catalogSource: self.sourceMetadata?.catalogSource,
                     importedFrom: self.sourceMetadata?.importedFrom,
                     senderIdentity: self.sourceMetadata?.senderIdentity,
                     senderId: self.sourceMetadata?.senderId,
@@ -1045,6 +1058,12 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
             var abort = container.nestedContainer(keyedBy: AbortKeys.self, forKey: .openclawAbort)
             try abort.encode(true, forKey: .aborted)
         }
+        #if os(iOS)
+        if let receipt = self.installerAutomationReceipt {
+            try container.encode([receipt], forKey: .content)
+            return
+        }
+        #endif
         try container.encode(self.privateCommandRedactedContent ?? self.content, forKey: .content)
     }
 
@@ -1065,6 +1084,7 @@ extension OpenClawChatMessage.OpenClawMetadata {
         self.truncated = try container.decodeIfPresent(Bool.self, forKey: .truncated)
         self.tokensBefore = try container.decodeIfPresent(Double.self, forKey: .tokensBefore)
         self.tokensAfter = try container.decodeIfPresent(Double.self, forKey: .tokensAfter)
+        self.catalogSource = try? container.decode(Bool.self, forKey: .catalogSource)
         self.importedFrom = try? container.decode(String.self, forKey: .importedFrom)
         self.senderIdentity = try container.decodeIfPresent(AnyCodable.self, forKey: .senderIdentity)
         // Optional attribution must not make an otherwise readable history or cache row fail decoding.

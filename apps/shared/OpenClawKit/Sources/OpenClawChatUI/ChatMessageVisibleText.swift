@@ -2,6 +2,9 @@ import Foundation
 
 extension OpenClawChatDisplayOptions {
     func isMessageVisible(_ message: OpenClawChatMessage, activeRunIDs: Set<String>) -> Bool {
+        #if os(iOS)
+        if message.createdAutomations != nil { return true }
+        #endif
         if let shown = self.presetVisibility(of: message, activeRunIDs: activeRunIDs) { return shown }
         let primaryText = ChatMessageVisibleText.displayText(
             in: message,
