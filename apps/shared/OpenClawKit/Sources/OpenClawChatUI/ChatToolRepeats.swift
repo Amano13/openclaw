@@ -385,11 +385,19 @@ extension ChatTranscriptPresentation.HistorySource {
     func prepare(messages subset: [OpenClawChatMessage]? = nil) -> ChatTranscriptPresentation.PreparedHistory {
         let messages = subset ?? self.messages
         #if os(iOS)
+        let reviewed = self.calls.filter { !$0.approvalReviews.isEmpty }
         let messagesWithTools = self.calls.isEmpty ? messages : ChatAssistantRunGroup.orderedParts(
             messages.map(ChatTranscriptRow.message),
             tools: self.calls).compactMap { part -> OpenClawChatMessage? in
             switch part {
-            case let .row(.message(message)): return message
+            case var .row(.message(message)):
+                if !reviewed.isEmpty {
+                    message.presentationHasLiveReview = reviewed.contains { call in
+                        message.workRunID == call.runID && message.content
+                            .contains { $0.isToolCall && $0.id == call.id }
+                    }
+                }
+                return message
             case let .tool(call):
                 var block = OpenClawChatMessageContent(
                     type: "toolCall",
@@ -397,13 +405,15 @@ extension ChatTranscriptPresentation.HistorySource {
                     name: call.name,
                     arguments: call.args)
                 block.parentToolCallId = call.parentToolCallID
-                return OpenClawChatMessage(
+                var message = OpenClawChatMessage(
                     id: call.presentationID,
                     role: "assistant",
                     content: [block],
                     timestamp: call.startedAt,
                     transcriptRunID: call.runID,
                     activity: call.activity.map { [$0] })
+                message.presentationHasLiveReview = !call.approvalReviews.isEmpty
+                return message
             default: return nil
             }
         }

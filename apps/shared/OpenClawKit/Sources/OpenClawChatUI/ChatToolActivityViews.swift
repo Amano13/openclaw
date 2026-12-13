@@ -41,6 +41,7 @@ struct ChatToolActivityItem: Identifiable, Equatable {
     var isLive = false
     /// A result shown at its own position in a split envelope, apart from its call's row.
     var isResultFragment = false
+    var liveReviews: [ChatToolReview] = []
 
     var isVisible: Bool {
         self.activity?.isVisible ?? !self.activityPrepared
@@ -106,7 +107,8 @@ extension ChatToolActivityItem {
             recordedExitCode: result?["exitCode"]?.intValue,
             outcomeDetails: result?["details"],
             outcomeText: output,
-            isLive: true)
+            isLive: true,
+            liveReviews: call.approvalReviews)
     }
 }
 
@@ -461,10 +463,19 @@ extension OpenClawChatMessage {
         return !ChatToolActivity.items(message: self).isEmpty
     }
 
+    var hasStandaloneActivity: Bool {
+        #if os(iOS)
+        if self.isToolResult, !ChatToolReview.read(self.details).isEmpty { return true }
+        if self.content.contains(where: { $0.isToolResult && !ChatToolReview.read($0.details).isEmpty }) { return true }
+        if self.presentationHasLiveReview { return true }
+        #endif
+        return self.recordsSessionLaunch
+    }
+
     /// A subagent or child-chat launch stands on its own: it never collapses into an activity log
     /// or completed work (web isStandaloneActivity, chat-activity-operations.ts:23-33). A wrapper
     /// whose prepared activity hides it leaves the launch to its recorded child row.
-    var recordsSessionLaunch: Bool {
+    private var recordsSessionLaunch: Bool {
         self.recordedToolNames.contains("sessions_spawn") &&
             ChatToolActivity.items(message: self).contains { $0.isVisible && $0.sessionLaunch != nil }
     }
@@ -624,7 +635,8 @@ enum ChatToolActivity {
                 // Receipts whose result sits in another part of a split message.
                 outcomeDetails: result == nil ? outcome?.details ?? live?.outcomeDetails : nil,
                 outcomeText: result == nil ? outcome?.text ?? live?.outcomeText : nil,
-                isLive: live != nil)
+                isLive: live != nil,
+                liveReviews: live?.liveReviews ?? [])
         }
 
         items.append(contentsOf: remainingResults.map { index, result in
@@ -814,13 +826,20 @@ struct ChatToolActivityRowContent: View {
         Button {
             self.openToolSheet?(self.isRepeated ? self.attempts : [self.item])
         } label: {
-            self.collapsedRow.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            Group {
+                if let status = self.item.reviewStatus {
+                    ChatToolReviewLabel(item: self.item, status: status, attempts: self.attempts.count)
+                } else {
+                    self.collapsedRow
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(self.title)
+                        .accessibilityValue(self.accessibilityValue)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(self.title)
-        .accessibilityValue(self.accessibilityValue)
         .accessibilityIdentifier("chat-tool-activity-\(self.item.id)")
         #else
         VStack(alignment: .leading, spacing: 4) {

@@ -16,13 +16,15 @@ struct ChatTranscriptIconColumn: DynamicProperty {
 /// Align every transcript tool to the first line, even when the title needs two lines.
 struct ChatToolRowLabel<Label: View>: View {
     let asset: String?
+    let iconTint: Color?
     var disclosure: Angle?
     @ViewBuilder let label: Label
     private var iconColumn = ChatTranscriptIconColumn()
     @ScaledMetric(relativeTo: .body) private var bodySize = OpenClawChatTypography.transcriptBodySize
 
-    init(asset: String? = nil, disclosure: Angle? = nil, @ViewBuilder label: () -> Label) {
+    init(asset: String? = nil, iconTint: Color? = nil, disclosure: Angle? = nil, @ViewBuilder label: () -> Label) {
         self.asset = asset
+        self.iconTint = iconTint
         self.disclosure = disclosure
         self.label = label()
     }
@@ -35,6 +37,7 @@ struct ChatToolRowLabel<Label: View>: View {
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
+                    .foregroundStyle(self.iconTint ?? Color(uiColor: .secondaryLabel))
                     .frame(width: self.iconColumn.width, height: self.iconColumn.width)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + halfCap }
                     .accessibilityHidden(true)
