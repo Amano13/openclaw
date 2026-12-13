@@ -5,6 +5,7 @@ public struct OpenClawChatReplyTarget: Equatable, Sendable {
     public let messageID: UUID
     public let text: String
     public let senderLabel: String
+    let isExcerpt: Bool
     /// The original's transcript ID. With it the reply is sent linked to the original
     /// (`chat.send` `replyToId`); without it the reply quotes the original's text.
     public let sourceMessageID: String?
@@ -14,8 +15,10 @@ public struct OpenClawChatReplyTarget: Equatable, Sendable {
         messageID: UUID,
         text: String,
         senderLabel: String,
-        sourceMessageID: String? = nil)
+        sourceMessageID: String? = nil,
+        isExcerpt: Bool = false)
     {
+        self.isExcerpt = isExcerpt
         self.selectionID = selectionID
         self.messageID = messageID
         self.text = text
@@ -88,6 +91,14 @@ extension OpenClawChatViewModel {
     }
 
     func setReplyTarget(_ message: OpenClawChatMessage, assistantName: String?) {
+        self.setReplyTarget(
+            messageID: message.id,
+            text: ChatMessageVisibleText.visibleText(in: message),
+            senderLabel: self.replySenderLabel(for: message, assistantName: assistantName),
+            sourceMessageID: message.transcriptMessageID)
+    }
+
+    func replySenderLabel(for message: OpenClawChatMessage, assistantName: String?) -> String {
         let role = message.role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let name = assistantName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let sender = message.chatSender
@@ -98,11 +109,7 @@ extension OpenClawChatViewModel {
             fallbackLabel = ChatPeerAuthor.unattributed.name
         }
         #endif
-        self.setReplyTarget(
-            messageID: message.id,
-            text: ChatMessageVisibleText.visibleText(in: message),
-            senderLabel: sender?.name ?? fallbackLabel,
-            sourceMessageID: message.transcriptMessageID)
+        return sender?.name ?? fallbackLabel
     }
 
     func setReplyTarget(messageID: UUID, text: String, senderLabel: String, sourceMessageID: String? = nil) {

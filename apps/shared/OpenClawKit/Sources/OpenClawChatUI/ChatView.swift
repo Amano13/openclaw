@@ -51,6 +51,7 @@ public struct OpenClawChatView: View {
     #if os(iOS)
     @State private var completedMarkdown = ChatCompletedMarkdownCache()
     @State private var selectTextMessage: OpenClawChatMessage?
+    @State private var focusAfterTextSelection = false
     @State private var selectedWork: ChatToolSheetSelection?
     #else
     @State private var turnRecapResolver = ChatTurnRecapResolver()
@@ -204,8 +205,10 @@ public struct OpenClawChatView: View {
                 self.viewModel.switchSession(to: key)
             }
         }
-        .sheet(item: self.$selectTextMessage) {
-            ChatSelectableTextSheet(text: ChatMessageVisibleText.copyText(in: $0))
+        .sheet(item: self.$selectTextMessage, onDismiss: self.focusSelectedExcerpt) { message in
+            ChatSelectableTextSheet(
+                text: ChatMessageVisibleText.copyText(in: message),
+                onSelect: self.excerptAction(for: message))
         }
         #endif
         .environment(self.viewModel)
@@ -1662,6 +1665,28 @@ extension OpenClawChatView {
     }
 
     #if os(iOS)
+    private func focusSelectedExcerpt() {
+        guard self.focusAfterTextSelection else { return }
+        self.focusAfterTextSelection = false
+        self.composerFocusRequest += 1
+    }
+
+    private func excerptAction(for message: OpenClawChatMessage) -> ((String, ChatExcerptDestination) -> Void)? {
+        guard self.showsComposer, self.isComposerEnabled, !self.interactionsDisabled,
+              !self.viewModel.usesSuggestionComposer else { return nil }
+        return { excerpt, destination in
+            let target = OpenClawChatReplyTarget(
+                messageID: message.id,
+                text: excerpt,
+                senderLabel: self.viewModel.replySenderLabel(for: message, assistantName: self.assistantName),
+                isExcerpt: true)
+            self.selectTextMessage = nil
+            if destination == .newChat, !self.viewModel.startNewChatDraft() { return }
+            self.viewModel.replyTarget = target
+            self.focusAfterTextSelection = true
+        }
+    }
+
     @ViewBuilder
     private func selectTextButton(for message: OpenClawChatMessage) -> some View {
         if !ChatMessageVisibleText.copyText(in: message).isEmpty {
