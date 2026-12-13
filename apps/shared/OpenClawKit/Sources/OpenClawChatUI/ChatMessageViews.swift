@@ -129,17 +129,10 @@ struct ChatHistoryDividerRow: View {
         switch self.divider.kind {
         case .compaction, .reset:
             ChatSystemRules(spacing: 12, thickness: 0.5) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(self.divider.label)
-                        .fontWeight(.medium)
-                        .foregroundStyle(OpenClawChatTheme.muted)
-                    if let metric = self.divider.metric {
-                        Text(verbatim: "· \(metric)")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .font(OpenClawChatTypography.caption)
-                .multilineTextAlignment(.center)
+                Text(self.caption)
+                    .font(OpenClawChatTypography.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
             .padding(.vertical, 4)
             .accessibilityElement(children: .ignore)
@@ -151,6 +144,18 @@ struct ChatHistoryDividerRow: View {
         self.systemLine
         #endif
     }
+
+    #if os(iOS)
+    private var caption: AttributedString {
+        var text = AttributedString(self.divider.label)
+        text.font = OpenClawChatTypography.caption.weight(.medium)
+        text.foregroundColor = OpenClawChatTheme.muted
+        if let metric = self.divider.metric {
+            text.append(AttributedString(" · \(metric)"))
+        }
+        return text
+    }
+    #endif
 
     private var systemLine: some View {
         VStack(spacing: 6) {
