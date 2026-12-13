@@ -587,6 +587,8 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
         let truncated: Bool?
         let tokensBefore: Double?
         let tokensAfter: Double?
+        var catalogSource: Bool?
+        var catalogTruncated: Bool?
         var importedFrom: String?
         var senderIdentity: AnyCodable?
         var senderId: String?
@@ -1007,6 +1009,8 @@ public struct OpenClawChatMessage: Codable, Hashable, Identifiable, Sendable {
                     truncated: self.isTruncated ? true : nil,
                     tokensBefore: self.historyMarker?.tokensBefore,
                     tokensAfter: self.historyMarker?.tokensAfter,
+                    catalogSource: self.sourceMetadata?.catalogSource,
+                    catalogTruncated: self.sourceMetadata?.catalogTruncated,
                     importedFrom: self.sourceMetadata?.importedFrom,
                     senderIdentity: self.sourceMetadata?.senderIdentity,
                     senderId: self.sourceMetadata?.senderId,
@@ -1065,6 +1069,8 @@ extension OpenClawChatMessage.OpenClawMetadata {
         self.truncated = try container.decodeIfPresent(Bool.self, forKey: .truncated)
         self.tokensBefore = try container.decodeIfPresent(Double.self, forKey: .tokensBefore)
         self.tokensAfter = try container.decodeIfPresent(Double.self, forKey: .tokensAfter)
+        self.catalogSource = try? container.decode(Bool.self, forKey: .catalogSource)
+        self.catalogTruncated = try? container.decode(Bool.self, forKey: .catalogTruncated)
         self.importedFrom = try? container.decode(String.self, forKey: .importedFrom)
         self.senderIdentity = try container.decodeIfPresent(AnyCodable.self, forKey: .senderIdentity)
         // Optional attribution must not make an otherwise readable history or cache row fail decoding.

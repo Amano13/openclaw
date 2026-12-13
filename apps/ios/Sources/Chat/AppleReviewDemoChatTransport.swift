@@ -1196,6 +1196,16 @@ actor LocalFixtureChatStore {
                     transcriptMessageID: "fixture-pr-links-answer"),
             ]
         }
+        if ProcessInfo.processInfo.arguments.contains("--openclaw-catalog-truncation-fixture") {
+            let data = Data(#"""
+            [
+              {"role":"user","content":"Which tools did that session have?"},
+              {"role":"assistant","content":[{"type":"text","text":"Available tools: Calendar, Notes, and Search."}],
+               "__openclaw":{"catalogSource":true,"catalogTruncated":true}}
+            ]
+            """#.utf8)
+            return (try? JSONDecoder().decode([OpenClawChatMessage].self, from: data)) ?? []
+        }
         if ProcessInfo.processInfo.arguments.contains("--openclaw-goal-controls-fixture") {
             return [Self.message(
                 role: "user",

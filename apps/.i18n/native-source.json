@@ -6535,6 +6535,7 @@
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"conditional-branch","surface":"apple","id":"native.apple.ae4fd689117b4be3","source":"Speaking, tap to stop"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.98ff0a205ca51067","source":"Collapsed"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.5936a4a11d4f206a","source":"Expanded"},
+    {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.6dfc494af2204c5d","source":"Output truncated"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.400ecf8ff04dbe70","source":"Preparing audio…"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.eacbf13ebaf338a2","source":"Sending"},
     {"path":"apps/shared/OpenClawKit/Sources/OpenClawChatUI/ChatMessageViews.swift","kind":"ui-call","surface":"apple","id":"native.apple.9cd7d0e9b2f577d2","source":"Speaking…"},

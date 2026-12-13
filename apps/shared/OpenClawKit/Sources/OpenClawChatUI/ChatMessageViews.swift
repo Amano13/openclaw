@@ -705,6 +705,16 @@ extension ChatMessageBubble {
                 ChatToolActivityList(items: toolActivityItems)
             }
 
+            #if os(iOS)
+            if self.message.presentationOwnsFooter, self.message.sourceMetadata?.catalogSource == true,
+               self.message.sourceMetadata?.catalogTruncated == true
+            {
+                ChatToolRowLabel(icon: Image(systemName: "text.append")) {
+                    Text("Output truncated")
+                }
+            }
+            #endif
+
             if !shouldRenderBubble {
                 self.footer
             }
