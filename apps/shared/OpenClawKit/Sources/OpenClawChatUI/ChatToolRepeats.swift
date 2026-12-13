@@ -482,6 +482,9 @@ extension ChatTranscriptPresentation.Inputs {
                 runDurations: runDurations,
                 onNarratedStretch: { run, messages in narratedStretch = (run, Set(messages.map(\.id))) })
         }
+        #if os(iOS)
+        if !self.history.searchActive { rows = ChatTranscriptRow.groupingRunFailures(rows) }
+        #endif
         rows = rows.compactMap { row in
             switch row {
             case let .message(message):

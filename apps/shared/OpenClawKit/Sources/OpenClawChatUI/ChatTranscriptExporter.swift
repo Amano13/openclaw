@@ -23,6 +23,10 @@ public enum ChatTranscriptExporter {
                 sections.append([heading, body].filter { !$0.isEmpty }.joined(separator: "\n\n"))
             case .completedWork:
                 continue
+            #if os(iOS)
+            case let .runFailure(failure):
+                sections.append(contentsOf: failure.summaries)
+            #endif
             case let .systemNotice(notice):
                 let timestamp = self.timestamp(notice.timestamp, formatter: timestampFormatter)
                 sections.append("### System — \(timestamp)\n\n[\(notice.label)] \(notice.body)")

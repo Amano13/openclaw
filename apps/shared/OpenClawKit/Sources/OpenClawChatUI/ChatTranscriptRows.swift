@@ -97,6 +97,9 @@ enum ChatTranscriptRow: Hashable, Identifiable {
     case systemNotice(SystemNotice)
     case historyDivider(HistoryDivider)
     case completedWork(CompletedWork)
+    #if os(iOS)
+    case runFailure(ChatRunFailure)
+    #endif
 
     var id: UUID {
         switch self {
@@ -104,6 +107,9 @@ enum ChatTranscriptRow: Hashable, Identifiable {
         case let .systemNotice(notice): notice.id
         case let .historyDivider(divider): divider.id
         case let .completedWork(work): work.id
+        #if os(iOS)
+        case let .runFailure(failure): failure.id
+        #endif
         }
     }
 
@@ -113,6 +119,9 @@ enum ChatTranscriptRow: Hashable, Identifiable {
         case let .systemNotice(notice): notice.timestamp
         case let .historyDivider(divider): divider.timestamp
         case .completedWork: nil
+        #if os(iOS)
+        case let .runFailure(failure): failure.timestamp
+        #endif
         }
     }
 
@@ -127,6 +136,9 @@ enum ChatTranscriptRow: Hashable, Identifiable {
             true
         case .historyDivider, .completedWork:
             false
+        #if os(iOS)
+        case .runFailure: false
+        #endif
         }
     }
 

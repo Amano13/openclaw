@@ -195,6 +195,9 @@ extension ChatTranscriptRow {
             return first
         case .systemNotice, .historyDivider:
             return nil
+        #if os(iOS)
+        case .runFailure: return nil
+        #endif
         }
     }
 }
