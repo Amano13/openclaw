@@ -210,7 +210,6 @@ export function normalizeChatSendRequest(params: {
       clientInfo?.id !== GATEWAY_CLIENT_IDS.CONTROL_UI ||
       clientInfo.mode !== GATEWAY_CLIENT_MODES.WEBCHAT ||
       !p.message.trim() ||
-      p.message.trimStart().startsWith("/") ||
       p.intent ||
       p.queueMode ||
       p.attachments?.length ||
@@ -354,6 +353,14 @@ export function normalizeChatSendRequest(params: {
     providerReview !== undefined ||
     params.activeSteer !== undefined;
   const inboundMessage = p.intent || providerReview ? p.message : sanitizedMessageResult.message;
+  if (
+    takeDictationAudio &&
+    (isAbortRequestText(inboundMessage) ||
+      isBtwRequestText(inboundMessage) ||
+      inboundMessage.trimStart().startsWith("/"))
+  ) {
+    return reject("Dictation audio cannot be used with a chat command.");
+  }
   const systemInputProvenance = params.goalContinuation
     ? { kind: "internal_system" as const, sourceTool: "session_goal_resume" }
     : normalizeInputProvenance(p.systemInputProvenance);

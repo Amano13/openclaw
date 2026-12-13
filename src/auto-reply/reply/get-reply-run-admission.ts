@@ -511,6 +511,11 @@ export async function prepareReplyRunAdmission(context: PreparedReplyRunContext)
             (entry) => entry !== sourceInput && entry.phase !== "consumed",
           ) || sourceInput.mailbox.droppedCount > 0
         : hasPendingFollowupQueueWork([queueKey], target);
+  // A competing turn can appear after Gateway admission. Never steer, queue or
+  // interrupt another turn with a one-shot recording.
+  if (opts?.takeDictationAudio && (isActive || hasQueuedFollowups)) {
+    throw new Error("The session became busy. Retry dictation audio when it is idle.");
+  }
   const activeRunAcceptsCurrentThread =
     !isActive ||
     !sessionKey ||

@@ -169,7 +169,7 @@ export async function handleSendChat(
       : {};
   const hasAttachments = draft.attachments.length > 0;
   if (
-    draft.attachments.some((item) => !item.selectionAnnotation && !item.workContext) &&
+    (audio || draft.attachments.some((item) => !item.selectionAnnotation && !item.workContext)) &&
     !uploadsEnabled(host.uploadConfig)
   ) {
     setChatError(host, uploadsDisabledMessage());

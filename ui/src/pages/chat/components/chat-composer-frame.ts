@@ -19,6 +19,7 @@ import * as composerInput from "../../../lib/composer-input.ts";
 import { clearCompositionEnd, recordCompositionEnd } from "../../../lib/ime.ts";
 import { isSessionRunVisuallyActive } from "../../../lib/session-run-state.ts";
 import { detectTextDirection } from "../../../lib/text-direction.ts";
+import { uploadsEnabled } from "../../../lib/uploads.ts";
 import { chatGoalCreationObjective } from "../chat-goals.ts";
 import { hasTerminalRunStatus, type readComposerRunProgress } from "../chat-run-working.ts";
 import type { ComposerDictationOwner } from "../composer-dictation.ts";
@@ -117,6 +118,7 @@ export function createChatComposerContext(
       : undefined;
   const supportsRecording = Boolean(
     currentRecording?.audio &&
+    uploadsEnabled(props.uploadConfig) &&
     !isBusy &&
     !props.queue.length &&
     !props.replyTarget &&

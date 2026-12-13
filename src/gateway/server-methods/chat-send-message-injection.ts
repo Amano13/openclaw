@@ -104,7 +104,7 @@ export function createChatSendMessageInjectionStarter(params: {
   abortSignal: AbortSignal;
   request: Pick<
     NormalizedChatSendRequest,
-    "p" | "rawMessage" | "supportsTaskSuggestions" | "activeSteer"
+    "p" | "rawMessage" | "supportsTaskSuggestions" | "activeSteer" | "takeDictationAudio"
   >;
   session: Pick<
     PreparedChatSendSession,
@@ -132,6 +132,10 @@ export function createChatSendMessageInjectionStarter(params: {
   operatorAuthority?: AdmittedRunOperatorAuthority;
   diagnostics?: ChatSendDiagnostics;
 }) {
+  // Neither initial steering nor a later mailbox retry carries one-shot audio.
+  if (params.request.takeDictationAudio) {
+    return async () => undefined;
+  }
   const { p, rawMessage, supportsTaskSuggestions, activeSteer } = params.request;
   const rejectionMessage = activeSteer
     ? "active-only steering rejected; no fallback"

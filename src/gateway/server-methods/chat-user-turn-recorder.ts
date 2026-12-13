@@ -289,6 +289,7 @@ export function createGatewayChatUserTurnController(params: {
         const userMessage: PersistedUserTurnMessage = next;
         const metadata = { ...asOptionalRecord(Reflect.get(next, "__openclaw")) };
         delete metadata.activeSteer;
+        delete metadata.requiresDictationAudio;
         delete metadata.chatRequestIdentity;
         delete metadata.suppressCommandInterpretation;
         delete metadata.widgetPrompt;
@@ -313,6 +314,7 @@ export function createGatewayChatUserTurnController(params: {
           ...(contextFreeCommand ? { excludeFromContext: true } : {}),
           __openclaw: {
             ...metadata,
+            ...(request.takeDictationAudio ? { requiresDictationAudio: true } : {}),
             ...(request.activeSteer
               ? {
                   activeSteer: {
