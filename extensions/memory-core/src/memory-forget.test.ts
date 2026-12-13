@@ -386,31 +386,28 @@ describe("memory forget", () => {
     expect(await h.readEntries(DREAMING_MEMORY_BACKUP_NAMESPACE)).toEqual([backup(retainedMemory)]);
   });
 
-  it("removes imported excerpts when their source session is forgotten", async () => {
-    await seedMemoryForgetSession("backfilled");
-    const nowMs = Date.parse("2026-08-26T12:00:00.000Z");
-    const privateFact = "The project launch code is amber-indigo.";
-    await h.append("backfilled", {
-      role: "user",
-      content: privateFact,
-      timestamp: nowMs,
-      __openclaw: { senderIsOwner: true },
-    });
-    const applied = await runSessionBackfill({
-      agentId: "main",
-      workspaceDir: h.workspaceDir,
-      apply: true,
-      timezone: "UTC",
-    });
-    expect(applied.stagedEntries).toBe(1);
+  it("forgets imported excerpts by exact session id, not a filename prefix", async () => {
+    for (const sessionId of ["project", "project.jsonl"]) {
+      await seedMemoryForgetSession(sessionId);
+      await h.append(sessionId, {
+        role: "user",
+        content: `Private launch note for ${sessionId}.`,
+        timestamp: Date.parse("2026-08-26T12:00:00.000Z"),
+        __openclaw: { senderIsOwner: true },
+      });
+    }
+    const options = { agentId: "main", workspaceDir: h.workspaceDir, timezone: "UTC" };
+    expect((await runSessionBackfill({ ...options, apply: true })).stagedEntries).toBe(2);
     const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
     const note = "An unrelated note.\n";
     await fs.appendFile(file, note);
-    await forget("backfilled");
+    await forget("project");
+    const remaining = await readText(file);
+    expect(remaining).toContain("Private launch note for project.jsonl.");
+    expect(remaining).not.toContain("Private launch note for project. ");
+    await forget("project.jsonl");
     expect(await readText(file)).toBe(note);
-    expect(
-      (await runSessionBackfill({ agentId: "main", workspaceDir: h.workspaceDir })).candidateCount,
-    ).toBe(0);
+    expect((await runSessionBackfill(options)).candidateCount).toBe(0);
   });
 
   it("does not purge a dotted-suffix session when an unresolved selector is its prefix", async () => {

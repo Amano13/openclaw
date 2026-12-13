@@ -154,6 +154,11 @@ async function collectSessionBackfillCandidates(params: {
         acceptProvenance: (provenance) =>
           provenance.originClass === "owner" || provenance.originClass === "agent",
       });
+      if (scan.status === "unavailable") {
+        throw new Error(
+          "A session transcript was unreadable or changed during import. Retry the import to resume.",
+        );
+      }
       if (scan.status !== "scanned" || !scan.fileState) {
         continue;
       }

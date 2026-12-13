@@ -408,7 +408,7 @@ export function openSessionBackfillJournal(
       const additions: string[] = [];
       const outputs = new Map<string, string>();
       for (const item of selected) {
-        const line = `- ${item.rendered} <!-- openclaw:session-import:${item.hash} -->`;
+        const line = `- ${item.rendered} <!-- openclaw:session-import:${item.scope}:${item.hash} -->`;
         const output = corpusOutput(day, line, 0);
         if (!existing.has(line)) {
           additions.push(line);

@@ -252,6 +252,15 @@ describe("runSessionBackfill", () => {
     }
   });
 
+  it("reports unavailable transcripts instead of completing the import and allows retry", async () => {
+    const workspaceDir = await createIsolatedWorkspace("unavailable-");
+    await seedOwner("retry", "My meeting preference is Tuesday.");
+    vi.mocked(streamSessionEntry).mockResolvedValueOnce(null);
+    await expect(runBackfill(workspaceDir, { apply: true })).rejects.toThrow(/transcript.*retry/i);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(1);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
+  });
+
   it("reports authoritative continuation across bounded apply batches", async () => {
     const workspaceDir = await createIsolatedWorkspace("continuation-");
     await seedCanonicalTranscript(
