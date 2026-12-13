@@ -262,6 +262,8 @@ export function createMainRefreshFixture(
   const control = {
     metadata,
     rollup: null as RollupPayload | null,
+    evidence: {} as Record<string, unknown>,
+    reviewDecision: null as string | null,
     authorPermission: "write",
     failFetch: false,
     failPrFetch: false,
@@ -532,7 +534,9 @@ if (args[0] === 'pr' && args[1] === 'view') {
 } else if (args[0] === 'api') {
   const endpoint = args.find((arg, index) => index > 0 &&
     (arg === 'graphql' || arg === 'user' || arg === 'rate_limit' || arg === 'users/fixture' || arg.startsWith('repos/')));
-  if (endpoint === 'rate_limit') {
+  if (Object.hasOwn(control.evidence, endpoint)) {
+    value = control.evidence[endpoint];
+  } else if (endpoint === 'rate_limit') {
     value = { resources: {
       graphql: { remaining: 0, limit: 5000, reset: 1893456000 },
       core: { remaining: 4999, limit: 5000, reset: 1893459600 },
@@ -571,6 +575,8 @@ if (args[0] === 'pr' && args[1] === 'view') {
         ref: { target: { oid: runGit(['-C', origin, 'rev-parse', 'refs/heads/main']) } },
         pullRequest: control.metadata,
       } } };
+    } else if (args.some(arg => arg.includes('reviewDecision reviewThreads'))) {
+      value = {data:{repository:{pullRequest:{headRefOid:control.metadata.headRefOid,reviewDecision:control.reviewDecision,reviewThreads:{totalCount:0,pageInfo:{hasNextPage:false},nodes:[]}}}}};
     } else if (args.some(arg => arg.includes('statusCheckRollup'))) {
       event({ kind: 'rollup-read' });
       value = { data: { repository: { pullRequest: {

@@ -109,7 +109,14 @@ const artifact = (platform: string, id: number, attempt: number) => ({
   workflow_run: { id: 123, head_sha: "current-head" },
 });
 const reports = [artifact("ios", 11, 1), artifact("macos", 22, 2)];
-async function resolve(env = producerOutputs, artifacts = reports, head = "current-head") {
+const triggeringPr = { number: 42, base: { sha: "tested-base" }, head: { sha: "current-head" } };
+async function resolve(
+  env: Record<string, string> = producerOutputs,
+  artifacts = reports,
+  head = "current-head",
+  trigger?: typeof triggeringPr,
+  runAttempt = 2,
+) {
   const actions = {
     getWorkflowRun: async () => ({ data: { head_sha: head } }),
     listWorkflowRunArtifacts: () => {},
@@ -132,9 +139,10 @@ async function resolve(env = producerOutputs, artifacts = reports, head = "curre
     {
       repo: { owner: "openclaw", repo: "openclaw" },
       runId: 123,
-      runAttempt: 2,
+      runAttempt,
       sha: "current-head",
-      payload: {},
+      eventName: trigger ? "pull_request" : "workflow_dispatch",
+      payload: { pull_request: trigger },
     },
     {
       setOutput: (key: string, value: string) => {
@@ -171,6 +179,45 @@ it("passes the shared upload outputs from each direct dependency to the ID-only 
     );
     expect(download.with).not.toHaveProperty("name");
   }
+});
+
+it("distinguishes an unavailable shared-only report without passing verification", async () => {
+  const verify = steps("intersect").find((step) => step.id === "producers")!;
+  expect(verify.env).toMatchObject({
+    SHARED_ONLY:
+      "${{ needs.scope.outputs.shared-scan == 'true' && needs.scope.outputs.ios-scan == 'false' && needs.scope.outputs.should-scan == 'false' }}",
+    IOS_RESULT: "${{ needs.ios-index.result }}",
+  });
+  const env = {
+    ...producerOutputs,
+    IOS_ARTIFACT_ID: "",
+    MACOS_ATTEMPT: "1",
+    IOS_RESULT: "cancelled",
+    SHARED_ONLY: "true",
+  };
+  const mac = artifact("macos", 22, 1);
+  await expect(resolve(env, [mac], "current-head", triggeringPr, 1)).rejects.toThrow(
+    "Unavailable shared-periphery-ios-123-1 artifact (shared only; PR 42, base tested-base, head current-head)",
+  );
+  for (const update of [
+    { SHARED_ONLY: "false" },
+    { SHARED_ONLY: "" },
+    { IOS_RESULT: "failure" },
+    { IOS_ARTIFACT_ID: "11" },
+  ]) {
+    await expect(
+      resolve({ ...env, ...update }, [mac], "current-head", triggeringPr, 1),
+    ).rejects.toThrow("Missing or invalid");
+  }
+  await expect(
+    resolve(env, [{ ...mac, expired: true }], "current-head", triggeringPr, 1),
+  ).rejects.toThrow("Missing or invalid shared-periphery-macos");
+  await expect(resolve(env, [mac], "current-head", undefined, 1)).rejects.toThrow(
+    "Missing or invalid",
+  );
+  await expect(resolve(env, [mac], "current-head", triggeringPr, 2)).rejects.toThrow(
+    "Missing or invalid",
+  );
 });
 
 it("downloads each producer's actual upload, including one retained across a partial rerun", async () => {

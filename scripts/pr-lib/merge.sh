@@ -221,10 +221,11 @@ verify_auto_merge_unstable_checks() {
   local pr="$1"
   # --timeout bounds the single pass's evidence reads; --once never waits.
   local watch_args=("$pr" "$PREP_HEAD_SHA" --completion rollup --once --timeout 120)
+  [ "${MERGE_REPORT_REQUIRED_GREEN:-false}" != true ] || watch_args+=(--report-admission)
   [ -z "${MERGE_REPO_NAME:-}" ] || watch_args+=(--repo "$MERGE_REPO_NAME")
   if ! OCTOPOOL_FRESH=1 node "$script_parent_dir/watch-pr-ci.mjs" "${watch_args[@]}" >.local/merge-unstable-watch.log 2>&1; then
     cat .local/merge-unstable-watch.log >&2
-    merge_outcome_stop "auto-merge admission of MERGEABLE/UNSTABLE requires a GREEN CI watcher pass at the prepared head: only superseded same workflow/event/job runs may be non-passing and the ci.yml run must succeed; inspect .local/merge-unstable-watch.log"
+    merge_outcome_stop "auto-merge admission of MERGEABLE/UNSTABLE requires a GREEN CI watcher pass at the prepared head: an unexplained failure, unavailable required evidence, or unsuccessful ci.yml run blocks admission; inspect .local/merge-unstable-watch.log"
     return 1
   fi
 }
@@ -412,6 +413,10 @@ merge_verify() {
   ') || return 1
   local pending_required
   pending_required=$(printf '%s\n' "$checks_json" | jq '[.[] | select(.bucket=="pending")] | length') || return 1
+  MERGE_REPORT_REQUIRED_GREEN=false
+  if printf '%s\n' "$checks_json" | jq -e 'any(.[]; .name == "openclaw/ci-gate") and all(.[]; .bucket == "pass" and .state == "SUCCESS")' >/dev/null; then
+    MERGE_REPORT_REQUIRED_GREEN=true
+  fi
   MERGE_REQUIRED_CHECKS_PASSED=false
   if [ "$failed_required" -eq 0 ] && [ "$pending_required" -eq 0 ]; then
     MERGE_REQUIRED_CHECKS_PASSED=true

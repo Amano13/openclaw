@@ -4,6 +4,7 @@ import { parseArgs as parseNodeArgs } from "node:util";
 import { z } from "zod";
 import { isDirectRunUrl } from "./lib/direct-run.mjs";
 import { execGhJson, workflowRunsApiArgs } from "./lib/plain-gh.mjs";
+import { proveMissingReport, proveReportMergePolicy } from "./lib/watch-pr-ci-report.mts";
 import {
   createPrRollupReader,
   FAILURE_CONCLUSIONS,
@@ -131,6 +132,7 @@ export function parseArgs(argv: string[]) {
         interval: { type: "string", default: "120" },
         completion: { type: "string", default: "rollup" },
         once: { type: "boolean", default: false },
+        "report-admission": { type: "boolean", default: false },
       },
     });
   } catch {
@@ -159,7 +161,11 @@ export function parseArgs(argv: string[]) {
     interval: positiveInteger(parsed.values.interval, "--interval"),
     completion,
     once: parsed.values.once,
+    ...(parsed.values["report-admission"] ? { reportAdmission: true } : {}),
   };
+  if (args.reportAdmission && (!args.once || args.completion !== "rollup")) {
+    throw new Error("--report-admission requires --once and --completion rollup");
+  }
   if (!/^[0-9a-f]{40}$/u.test(args.headSha)) {
     throw new Error("head-sha must be a full 40-character commit SHA");
   }
@@ -198,6 +204,7 @@ export function classifyRollup(
   reconciledChecks: ReadonlyMap<number, string> = new Map(),
   replacement?: PrRunReplacement,
   pendingEvidence: ReadonlySet<RollupCheck> = new Set(),
+  unavailableReport?: RollupCheck,
 ) {
   const rawNodes = rollup?.contexts?.nodes ?? [];
   const hiddenContextCount = Math.max(
@@ -264,7 +271,7 @@ export function classifyRollup(
     }
     return true;
   });
-  const checks = nodes.filter((check) => !isAutoResponse(check));
+  const checks = nodes.filter((check) => !isAutoResponse(check) && check !== unavailableReport);
   const pendingCount = checks.filter(
     (check) =>
       pendingEvidence.has(check) ||
@@ -682,10 +689,55 @@ function readPrRollup(
       if (pendingEvidence.size > 0) {
         console.log(`STATUS evidence=PENDING deferred-checks=${pendingEvidence.size}`);
       }
-      return {
-        pr,
-        result: classifyRollup(pr.statusCheckRollup, reconciled, replacement, pendingEvidence),
-      };
+      const classify = (report?: RollupCheck) =>
+        classifyRollup(pr.statusCheckRollup, reconciled, replacement, pendingEvidence, report);
+      const result = classify();
+      if (args.reportAdmission && result.verdict === "FAILING" && !result.pendingCount && ciBound) {
+        const contexts = pr.statusCheckRollup?.contexts;
+        const nodes = contexts?.nodes ?? [];
+        const candidates = nodes.filter(
+          (c) =>
+            c.name === "Intersect shared OpenClawKit dead code" &&
+            c.conclusion === "FAILURE" &&
+            c.isRequired === false,
+        );
+        const report = candidates.length === 1 ? candidates[0] : undefined;
+        const read = (endpoint: string) =>
+          execGhJson(
+            ["api", `repos/${args.repo}/${endpoint}`, "-H", "Cache-Control: max-age=0"],
+            ghReadOptions(deadline),
+          );
+        if (
+          report &&
+          contexts?.totalCount === nodes.length &&
+          contexts.pageInfo?.hasNextPage === false &&
+          nodes.every((c) =>
+            c.kind === "CheckRun"
+              ? Number.isSafeInteger(c.databaseId) && Boolean(c.name) && Boolean(c.status)
+              : Boolean(c.context) && Boolean(c.state),
+          ) &&
+          new Set(nodes.map((c) => (c.kind === "CheckRun" ? c.databaseId : c.context))).size ===
+            nodes.length &&
+          classify(report).verdict === "GREEN" &&
+          proveMissingReport(report, nodes, args.repo, args.pr, args.headSha, read)
+        ) {
+          const ci = CompletedRunSchema.parse(read(`actions/runs/${run.id}`));
+          if (
+            ci.id === run.id &&
+            ci.workflow_id === run.workflow_id &&
+            ci.head_sha === args.headSha &&
+            proveReportMergePolicy(args.repo, args.headSha, args.pr, (argv) =>
+              execGhJson(argv, ghReadOptions(deadline)),
+            )
+          ) {
+            console.log(
+              `REPORT UNAVAILABLE check=${report.databaseId} run=${report.checkSuite?.workflowRun?.databaseId} reason=cancelled-before-ios-upload (not a passing report)`,
+            );
+            return { pr, result: classify(report) };
+          }
+        }
+      }
+      return { pr, result };
     }
   }
 }

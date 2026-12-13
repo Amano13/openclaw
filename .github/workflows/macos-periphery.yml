@@ -716,6 +716,8 @@ jobs:
       - name: Verify shared report artifacts
         id: producers
         env:
+          SHARED_ONLY: ${{ needs.scope.outputs.shared-scan == 'true' && needs.scope.outputs.ios-scan == 'false' && needs.scope.outputs.should-scan == 'false' }}
+          IOS_RESULT: ${{ needs.ios-index.result }}
           IOS_ARTIFACT_ID: ${{ needs.ios-index.outputs.shared-artifact-id }}
           IOS_ATTEMPT: ${{ needs.ios-index.outputs.shared-attempt }}
           MACOS_ARTIFACT_ID: ${{ needs.macos-index.outputs.shared-artifact-id }}
@@ -733,8 +735,8 @@ jobs:
               owner, repo, run_id, per_page: 100,
             });
             for (const [platform, id, attempt] of [
-              ["ios", process.env.IOS_ARTIFACT_ID, process.env.IOS_ATTEMPT],
               ["macos", process.env.MACOS_ARTIFACT_ID, process.env.MACOS_ATTEMPT],
+              ["ios", process.env.IOS_ARTIFACT_ID, process.env.IOS_ATTEMPT],
             ]) {
               const artifactName = `shared-periphery-${platform}-${run_id}-${attempt}`;
               const matches = artifacts.filter((item) => item.name === artifactName);
@@ -745,6 +747,12 @@ jobs:
                   artifacts.filter((item) => item.id === artifact.id).length !== 1 ||
                   artifact.workflow_run?.id !== run_id || artifact.workflow_run?.head_sha !== run.head_sha ||
                   artifact.expired !== false) {
+                const pr = context.payload.pull_request;
+                if (platform === "ios" && id === "" && matches.length === 0 && artifacts.length === 1 &&
+                    attempt === "1" && context.runAttempt === 1 && context.eventName === "pull_request" &&
+                    process.env.IOS_RESULT === "cancelled" && process.env.SHARED_ONLY === "true" && pr) {
+                  throw new Error(`Unavailable ${artifactName} artifact (shared only; PR ${pr.number}, base ${pr.base.sha}, head ${pr.head.sha})`);
+                }
                 throw new Error(`Missing or invalid ${artifactName} artifact`);
               }
               core.setOutput(`${platform}-artifact-id`, String(artifact.id));

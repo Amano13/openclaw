@@ -195,13 +195,18 @@ function requestResult(result) {
   return result.value;
 }
 
-function runReadSteps(steps) {
+function runReadSteps(
+  steps,
+  readRequest = (args, raw) => {
+    const value = execPrGh(args, { encoding: "utf8" }, "plain");
+    return raw ? value : JSON.parse(value);
+  },
+) {
   let step = steps.next();
   while (!step.done) {
     const results = step.value.map(({ args, raw }) => {
       try {
-        const value = execPrGh(args, { encoding: "utf8" }, "plain");
-        return { status: "fulfilled", value: raw ? value : JSON.parse(value) };
+        return { status: "fulfilled", value: readRequest(args, raw) };
       } catch (reason) {
         return { status: "rejected", reason };
       }
@@ -581,6 +586,32 @@ function* latestRequiredChecksSteps(repo, head, checks) {
 
 function readRequiredMergeChecks(repo, head, policy, options = {}) {
   return runReadSteps(requiredMergeChecksSteps(repo, head, policy, options));
+}
+
+export function verifyReportMergePolicy(repo, head, reviewDecision, readRequest) {
+  const policy = runReadSteps(mergePolicySteps(repo), readRequest);
+  const rows = runReadSteps(
+    requiredMergeChecksSteps(repo, head, policy, { includeCheckIdentity: true }),
+    readRequest,
+  );
+  const gate = rows.filter((row) => row.name === "openclaw/ci-gate");
+  return (
+    gate.some((row) => positiveInteger(row.checkRunId)) &&
+    gate.some((row) => positiveInteger(row.statusId)) &&
+    rows.every((row) => row.state === "SUCCESS") &&
+    policy.rules.every(
+      (rule) =>
+        rule.type !== "pull_request" ||
+        (Number.isSafeInteger(rule.parameters?.required_approving_review_count) &&
+          rule.parameters.required_approving_review_count >= 0 &&
+          typeof rule.parameters.require_last_push_approval === "boolean" &&
+          typeof rule.parameters.require_code_owner_review === "boolean" &&
+          (reviewDecision === "APPROVED" ||
+            (rule.parameters.required_approving_review_count === 0 &&
+              !rule.parameters.require_last_push_approval))),
+    ) &&
+    JSON.stringify(runReadSteps(mergePolicySteps(repo), readRequest)) === JSON.stringify(policy)
+  );
 }
 
 export function readRequiredMergeChecksAsync(repo, head, policy, options = {}) {

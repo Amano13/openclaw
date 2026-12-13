@@ -321,3 +321,292 @@ describePosix("native superseded-only UNSTABLE merge handoff", () => {
     expect(outcomeRecord(f)).toMatchObject({ head: f.head, route: "immediate", phase: "complete" });
   });
 });
+
+describePosix("ordinary UNSTABLE admission with a missing optional report", () => {
+  it("dispatches only the proven unavailable report at the prepared head", () => {
+    const f = createMainRefreshFixture(tempDirs.make("openclaw-pr-missing-report-"));
+    delete f.env.OPENCLAW_TESTBOX;
+    f.env.OPENCLAW_PR_GATES_REMOTE = "github";
+    f.seedPreparedMerge();
+    writeGates(
+      f,
+      `PR_NUMBER=42\nDOCS_ONLY=false\nCHANGELOG_REQUIRED=false\nGATES_MODE=github_pending\nHOSTED_GATES_TARGET_HEAD_SHA=${f.head}\n`,
+    );
+    const prefix = "repos/fixture/repo/";
+    const repository = { full_name: "fixture/repo", id: 123 };
+    const pull_requests = [
+      {
+        number: 42,
+        head: { sha: f.head, repo: repository },
+        base: { sha: f.main, ref: "main", repo: repository },
+      },
+    ];
+    const ci = {
+      id: 1,
+      workflow_id: 10,
+      check_suite_id: 11,
+      path: ".github/workflows/ci.yml",
+      head_sha: f.head,
+      event: "pull_request",
+      status: "completed",
+      conclusion: "success",
+      run_attempt: 1,
+      pull_requests,
+    };
+    const run = {
+      ...ci,
+      id: 2,
+      workflow_id: 20,
+      check_suite_id: 22,
+      path: ".github/workflows/macos-periphery.yml",
+      conclusion: "cancelled",
+      repository,
+      head_repository: repository,
+    };
+    const job = (id: number, name: string, conclusion: string, rows: [string, string][]) => ({
+      id,
+      name,
+      conclusion,
+      head_sha: f.head,
+      run_id: 2,
+      status: "completed",
+      steps: rows.map(([stepName, result], i) => ({
+        number: i + 1,
+        name: stepName,
+        conclusion: result,
+        status: "completed",
+      })),
+    });
+    const jobs = [
+      job(201, "Build iOS Periphery reports", "cancelled", [
+        ["Build iOS consumer index", "cancelled"],
+        ["Upload iOS consumer report", "skipped"],
+      ]),
+      job(202, "Build macOS Periphery reports", "success", [
+        ["Upload macOS consumer report", "success"],
+      ]),
+      job(203, "Intersect shared OpenClawKit dead code", "failure", [
+        ["Verify shared report artifacts", "failure"],
+        ["Download iOS consumer report", "skipped"],
+        ["Download macOS consumer report", "skipped"],
+        ["Intersect exact Swift identities", "skipped"],
+      ]),
+    ];
+    const nodes = jobs.map((j) => ({
+      kind: "CheckRun" as const,
+      databaseId: j.id,
+      name: j.name,
+      status: "COMPLETED",
+      conclusion: j.conclusion.toUpperCase(),
+      isRequired: false,
+      checkSuite: {
+        databaseId: 22,
+        workflowRun: { databaseId: 2, event: "pull_request", workflow: { databaseId: 20 } },
+      },
+    }));
+    const artifact = {
+      id: 501,
+      name: "shared-periphery-macos-2-1",
+      expired: false,
+      workflow_run: { id: 2, head_sha: f.head, repository_id: 123, head_repository_id: 123 },
+    };
+    const blob = { type: "file", path: run.path, sha: "a".repeat(40) };
+    const evidence = Object.fromEntries(
+      Object.entries({
+        "rules/branches/main?per_page=100": [
+          [
+            {
+              type: "required_status_checks",
+              parameters: {
+                required_status_checks: [{ context: "openclaw/ci-gate", integration_id: 10 }],
+              },
+            },
+          ],
+        ],
+        [`commits/${f.head}/check-runs?filter=latest&check_name=openclaw%2Fci-gate&per_page=100`]: [
+          {
+            total_count: 1,
+            check_runs: [
+              {
+                id: 12,
+                name: "openclaw/ci-gate",
+                head_sha: f.head,
+                app: { id: 10 },
+                status: "completed",
+                conclusion: "success",
+                check_suite: { id: 11 },
+              },
+            ],
+          },
+        ],
+        [`commits/${f.head}/check-suites?per_page=100`]: [
+          {
+            total_count: 1,
+            check_suites: [
+              {
+                id: 11,
+                head_sha: f.head,
+                app: { id: 10 },
+                status: "completed",
+                conclusion: "success",
+              },
+            ],
+          },
+        ],
+        [`commits/${f.head}/status?per_page=100`]: [
+          {
+            total_count: 1,
+            sha: f.head,
+            state: "success",
+            statuses: [{ id: 13, context: "openclaw/ci-gate", state: "success" }],
+          },
+        ],
+        "actions/workflows/ci.yml/runs": { workflow_runs: [ci] },
+        "actions/runs/1": ci,
+        "actions/runs/2": run,
+        "actions/runs/2/attempts/1/jobs?per_page=100": { total_count: 3, jobs },
+        "actions/runs/2/artifacts?per_page=100": { total_count: 1, artifacts: [artifact] },
+        "check-runs/203": {
+          id: 203,
+          head_sha: f.head,
+          check_suite: { id: 22 },
+          app: { slug: "github-actions" },
+          output: { annotations_count: 1 },
+        },
+        "check-runs/203/annotations?per_page=100": [
+          {
+            annotation_level: "failure",
+            message: `Unhandled error: Error: Unavailable shared-periphery-ios-2-1 artifact (shared only; PR 42, base ${f.main}, head ${f.head})`,
+          },
+        ],
+        [`contents/${run.path}?ref=${f.main}`]: blob,
+        [`contents/${run.path}?ref=${f.head}`]: blob,
+      }).map(([key, value]) => [prefix + key, value]),
+    );
+    f.configure({
+      metadata: { ...f.metadata, mergeStateStatus: "UNSTABLE" },
+      requiredChecks: "pass",
+      hostedCi: "scheduled",
+      rollup: {
+        state: "FAILURE",
+        contexts: {
+          totalCount: nodes.length,
+          nodes,
+          pageInfo: { hasNextPage: false, endCursor: null },
+        },
+      },
+      evidence,
+    });
+    const watch = () =>
+      f.shell(
+        `node "$script_parent_dir/watch-pr-ci.mjs" 42 ${f.head} --repo fixture/repo --completion rollup --once --report-admission`,
+      );
+    const refuse = (fault: string, update: Parameters<typeof f.configure>[0]) => {
+      f.configure(update);
+      const result = watch();
+      expect(result.status, fault + ": " + result.stdout + result.stderr).not.toBe(0);
+      expect(result.stdout, fault).not.toContain("REPORT UNAVAILABLE");
+      f.configure({
+        evidence,
+        reviewDecision: null,
+        metadata: { ...f.metadata, mergeStateStatus: "UNSTABLE" },
+      });
+    };
+    const initial = watch();
+    expect(initial.status, initial.stdout + initial.stderr).toBe(0);
+    expect(initial.stdout).toContain("REPORT UNAVAILABLE");
+    const rollup = (values: typeof nodes) => ({
+      state: "FAILURE",
+      contexts: {
+        totalCount: values.length,
+        nodes: values,
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    });
+    for (const check of [
+      { ...nodes[2]!, isRequired: true },
+      { ...nodes[2]!, isRequired: undefined },
+    ]) {
+      const denied = {
+        ...rollup(nodes),
+        contexts: { ...rollup(nodes).contexts, nodes: [...nodes.slice(0, 2), check] },
+      };
+      refuse("required or unknown report", { rollup: denied });
+    }
+    for (const [status, conclusion] of [
+      ["COMPLETED", "FAILURE"],
+      ["IN_PROGRESS", ""],
+    ]) {
+      refuse("other non-passing check", {
+        rollup: rollup([
+          ...nodes,
+          {
+            ...nodes[0]!,
+            databaseId: 900,
+            name: "independent",
+            status: status!,
+            conclusion: conclusion!,
+          },
+        ]),
+      });
+    }
+    f.configure({ rollup: rollup(nodes) });
+    refuse("review outstanding", { reviewDecision: "REVIEW_REQUIRED" });
+    refuse("head changed", { metadata: { ...f.metadata, headRefOid: f.main } });
+    const statusKey = prefix + `commits/${f.head}/status?per_page=100`;
+    for (const state of ["pending", "failure", "missing"]) {
+      const statuses = state === "missing" ? [] : [{ id: 13, context: "openclaw/ci-gate", state }];
+      refuse("combined security status " + state, {
+        evidence: {
+          ...evidence,
+          [statusKey]: [
+            {
+              total_count: statuses.length,
+              sha: f.head,
+              state: state === "missing" ? "pending" : state,
+              statuses,
+            },
+          ],
+        },
+      });
+    }
+    for (const [endpoint, value] of Object.entries({
+      "actions/runs/2/attempts/1/jobs?per_page=100": { total_count: jobs.length + 1, jobs },
+      "actions/runs/2/artifacts?per_page=100": { total_count: 2, artifacts: [artifact] },
+      "check-runs/203/annotations?per_page=100": [
+        { annotation_level: "failure", message: "unexpected verification error" },
+      ],
+      "actions/runs/2": { ...run, path: ".github/workflows/another.yml" },
+      [`contents/${run.path}?ref=${f.head}`]: { ...blob, sha: "b".repeat(40) },
+    })) {
+      refuse(endpoint, { evidence: { ...evidence, [prefix + endpoint]: value } });
+    }
+    for (const message of [
+      "Unhandled error: Error: Missing or invalid shared-periphery-ios-2-1 artifact",
+      `Unhandled error: Error: Unavailable shared-periphery-ios-2-1 artifact (shared only; PR 41, base ${f.main}, head ${f.head})`,
+      `Unhandled error: Error: Unavailable shared-periphery-ios-2-1 artifact (shared only; PR 42, base ${f.head}, head ${f.head})`,
+    ]) {
+      refuse("unbound or nonexclusive report", {
+        evidence: {
+          ...evidence,
+          [prefix + "check-runs/203/annotations?per_page=100"]: [
+            { annotation_level: "failure", message },
+          ],
+        },
+      });
+    }
+    refuse("wrong attempt in job inventory", {
+      evidence: {
+        ...evidence,
+        [prefix + "actions/runs/2/attempts/1/jobs?per_page=100"]: {
+          total_count: jobs.length,
+          jobs: [{ ...jobs[0]!, run_attempt: 2 }, ...jobs.slice(1)],
+        },
+      },
+    });
+    expectNoIntent(f);
+    const { events } = observe(f, () => f.run(["merge-run", "42", "--auto-merge"]));
+    expect(events.filter(isGraphqlMerge)).toHaveLength(1);
+    expect(outcomeRecord(f)).toMatchObject({ head: f.head, route: "immediate", phase: "complete" });
+  });
+});
