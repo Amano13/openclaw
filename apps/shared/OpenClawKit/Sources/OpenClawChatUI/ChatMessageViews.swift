@@ -125,6 +125,34 @@ struct ChatHistoryDividerRow: View {
     let divider: ChatTranscriptRow.HistoryDivider
 
     var body: some View {
+        #if os(iOS)
+        switch self.divider.kind {
+        case .compaction, .reset:
+            ChatSystemRules(spacing: 12, thickness: 0.5) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(self.divider.label)
+                        .fontWeight(.medium)
+                        .foregroundStyle(OpenClawChatTheme.muted)
+                    if let metric = self.divider.metric {
+                        Text(verbatim: "· \(metric)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(OpenClawChatTypography.caption)
+                .multilineTextAlignment(.center)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([self.divider.label, self.divider.metric].compactMap(\.self).joined(separator: ", "))
+        case .projectMove:
+            self.systemLine
+        }
+        #else
+        self.systemLine
+        #endif
+    }
+
+    private var systemLine: some View {
         VStack(spacing: 6) {
             ChatSystemLine(
                 systemImage: self.divider.systemImage,
