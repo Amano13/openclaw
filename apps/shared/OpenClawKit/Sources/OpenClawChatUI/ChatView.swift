@@ -321,10 +321,12 @@ extension OpenClawChatView {
             #if !os(iOS)
             if self.showsComposer { self.turnRecapRow.chatColumn(column) }
             #endif
-            self.swarmProgress
-                .chatColumn(column)
-                .padding(.vertical, Layout.swarmPaddingVertical)
-                .padding(.top, Layout.stackSpacing)
+            if !ChatActivityDock.usesSwarmPills || !self.showsComposer {
+                self.swarmProgress
+                    .chatColumn(column)
+                    .padding(.vertical, Layout.swarmPaddingVertical)
+                    .padding(.top, Layout.stackSpacing)
+            }
             if self.showsComposer {
                 ChatActivityDock(self.viewModel, self.composerAccessory, column, self.$dismissedProgressCards)
                 #if os(iOS)

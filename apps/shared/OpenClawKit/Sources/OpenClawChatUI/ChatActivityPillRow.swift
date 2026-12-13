@@ -6,6 +6,7 @@ enum ChatActivitySheet: Identifiable, Hashable {
     case goal
     case progress
     case subagents
+    case swarm(String)
     case pullRequest(String, showsList: Bool = false)
     case suggestion(String)
 
@@ -141,6 +142,7 @@ private struct ChatActivityPillButton: View {
     static func identifier(_ kind: ChatActivityPill.Kind) -> String {
         switch kind {
         case .subagents: "chat-activity-pill-subagents"
+        case let .swarm(id): "chat-activity-pill-swarm-\(id)"
         case .goal: "chat-activity-pill-goal"
         case .progress: "chat-activity-pill-progress"
         case let .pullRequest(id): "chat-activity-pill-pr-\(id)"
@@ -153,6 +155,11 @@ private struct ChatActivityPillButton: View {
     private var leadingMark: some View {
         if !self.pill.avatarKeys.isEmpty {
             ChatSubagentAvatarStack(keys: self.pill.avatarKeys, canWave: self.canWave)
+        } else if case .swarm = self.pill.kind {
+            ChatSubagentBotGlyph()
+                .stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
         } else if let symbol = self.pill.symbol {
             ChatActivityCutoutGlyph(badge: self.pill.badge) { self.glyph(symbol) }
                 .accessibilityHidden(true)
