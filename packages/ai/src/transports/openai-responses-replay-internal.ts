@@ -37,6 +37,7 @@ export function prepareResponsesBody(
   if (!takeAudio) {
     return prepareModelRequestBody(options);
   }
+  let audio: string | undefined;
   let initial = true;
   const encodeBody = prepareModelRequestBody(options, (payload) => {
     if (
@@ -47,15 +48,10 @@ export function prepareResponsesBody(
     ) {
       throw new Error("Dictation audio is unavailable for this route. Send again as text.");
     }
-    const audio = initial ? takeAudio() : undefined;
-    initial = false;
     if (!isRecord(payload) || !Array.isArray(payload.input)) {
       throw new Error("Missing dictation input.");
     }
     const tail: unknown = payload.input.at(-1);
-    if (!audio && isRecord(tail) && tail.type === "function_call_output") {
-      return payload;
-    }
     if (
       !audio ||
       !isRecord(tail) ||
@@ -80,7 +76,11 @@ export function prepareResponsesBody(
       ],
     };
   });
-  return async (payload: unknown) => {
+  return async (payload: unknown, tierRejected = false) => {
+    if (!tierRejected) {
+      audio = initial ? takeAudio() : undefined;
+    }
+    initial = false;
     const encoded = await encodeBody(payload);
     if (encoded.body.byteLength > 32_000_000) {
       throw new Error("Request with audio exceeds 32 MB. Send again as text.");
@@ -251,7 +251,10 @@ export async function createResponsesStreamWithRecovery(params: {
   request: OpenAIResponsesRequestParams;
   requestOptions: { signal?: AbortSignal; headers?: Record<string, string> } | undefined;
   model: Model;
-  encodeBody?: ReturnType<typeof prepareModelRequestBody>;
+  encodeBody?: (
+    payload: unknown,
+    tierRejected?: boolean,
+  ) => ReturnType<ReturnType<typeof prepareModelRequestBody>>;
   observePrompt?: NonNullable<ReturnType<typeof createResponsesPromptEgressObserver>>;
   initialAttemptKind?: ResponsesEncryptedContentAttemptKind;
   canRetryStream?: () => boolean;
@@ -440,6 +443,7 @@ export async function createResponsesStreamWithRecovery(params: {
     initialAttempt: ResponsesEncryptedContentAttempt<OpenAIResponsesRequestParams>,
   ) => {
     let attempt = initialAttempt;
+    let tierRejected = false;
     for (;;) {
       const cappedRequest = limitTier(attempt.request);
       if (cappedRequest !== attempt.request) {
@@ -449,7 +453,7 @@ export async function createResponsesStreamWithRecovery(params: {
         egress: "responses-sdk",
         payloadVariant: attempt.kind,
       });
-      const bodyOptions = await encodeBody(attempt.request);
+      const bodyOptions = await encodeBody(attempt.request, tierRejected);
       let responseAccepted = false;
       try {
         const { data, response } = await params.client.responses
@@ -472,6 +476,7 @@ export async function createResponsesStreamWithRecovery(params: {
         let nextAttempt = responseAccepted
           ? undefined
           : recoverServiceTier(attempt, error, "request");
+        tierRejected = nextAttempt !== undefined;
         if (!nextAttempt && params.preserveReasoningChain) {
           throw error;
         }

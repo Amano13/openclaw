@@ -144,7 +144,6 @@ it.each([true, false])(
       "base64",
     );
     fixture.params.dictationAudio = audio;
-    // Exercise the pending receipt path, not the direct transcript fast path.
     using _ = vi.spyOn(localInput, "isLocalChatInputAdmission").mockReturnValue(false);
     const response = await fixture.send(undefined, {});
     if (active) {
@@ -158,7 +157,6 @@ it.each([true, false])(
       return;
     }
     expectStarted(response);
-    // Simulate abrupt restart before the idle turn acquires its running writer.
     const captured = await captureSessionQueuedInputsForRestart(fixture.scope, [fixture.scope]);
     expect(captured.queuedInputIds).toHaveLength(1);
     captured.preserve();

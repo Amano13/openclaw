@@ -148,7 +148,6 @@ export function compareChatSendSubmittedInput(
   if (typeof storedIdentity === "string") {
     return storedIdentity !== request.requestIdentity;
   }
-  // A transcript alone cannot establish that the original clip was identical.
   if (request.takeDictationAudio || submitted["__openclaw"]?.requiresDictationAudio === true) {
     return "unverifiable";
   }

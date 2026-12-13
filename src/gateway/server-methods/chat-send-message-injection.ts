@@ -132,7 +132,6 @@ export function createChatSendMessageInjectionStarter(params: {
   operatorAuthority?: AdmittedRunOperatorAuthority;
   diagnostics?: ChatSendDiagnostics;
 }) {
-  // Neither initial steering nor a later mailbox retry carries one-shot audio.
   if (params.request.takeDictationAudio) {
     return async () => undefined;
   }

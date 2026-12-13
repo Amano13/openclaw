@@ -540,9 +540,20 @@ export async function prepareEmbeddedAttemptTransport(input: {
     : undefined;
   let deferredToolEntries: readonly { name: string }[] | undefined;
   let deferredToolNames: ReadonlySet<string> | undefined;
+  let takeDictationAudio = attempt.takeDictationAudio;
+  let initialToolResult: string | null | undefined;
   session.agent.streamFn = (model, context, options) => {
+    if (takeDictationAudio) {
+      const lastToolResult =
+        context.messages.findLast((message) => message.role === "toolResult")?.toolCallId ?? null;
+      if (initialToolResult === undefined) {
+        initialToolResult = lastToolResult;
+      } else if (lastToolResult !== null && lastToolResult !== initialToolResult) {
+        takeDictationAudio = undefined;
+      }
+    }
     if (
-      attempt.takeDictationAudio &&
+      takeDictationAudio &&
       (model.provider !== "clawrouter" ||
         model.id !== "openai/gpt-6.3-astra" ||
         model.api !== "openai-responses")
@@ -556,7 +567,7 @@ export async function prepareEmbeddedAttemptTransport(input: {
     }
     const providerOptions = {
       ...options,
-      ...(attempt.takeDictationAudio ? { takeDictationAudio: attempt.takeDictationAudio } : {}),
+      ...(takeDictationAudio ? { takeDictationAudio } : {}),
       openclawThinkingExplicit: attempt.thinkingExplicit,
       ...(providerInput ? { [PROVIDER_MODEL_INPUT]: providerInput } : {}),
       ...(deferredToolNames ? { [PROVIDER_DEFERRED_TOOL_NAMES]: deferredToolNames } : {}),

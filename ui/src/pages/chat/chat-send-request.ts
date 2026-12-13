@@ -145,7 +145,6 @@ export async function requestChatSend(
   } finally {
     request.release();
   }
-  // Older text sends tolerate missing status, but a recording has no replayable receipt.
   if (
     params.dictationAudio &&
     (!payload ||
