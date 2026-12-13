@@ -12,6 +12,7 @@ import type { ModelFallbackStepFields } from "../model-fallback-observation.js";
 import type {
   FallbackAttempt,
   ModelFallbackAttemptProvenance,
+  ModelFallbackAvailability,
   ModelFallbackResultClassification,
   ModelFallbackRouteResolution,
 } from "../model-fallback.types.js";
@@ -80,6 +81,7 @@ export type EmbeddedAgentRunEntryParams<T extends EmbeddedAgentRunResult> = {
     provider: string;
     model: string;
     requestedRouteResolution?: ModelFallbackRouteResolution;
+    modelFallbackAvailability?: ModelFallbackAvailability;
     fallbacksOverride?: string[];
     agentDir?: string;
     sessionEntry?: SessionEntry;

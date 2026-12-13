@@ -444,7 +444,10 @@ async function runEmbeddedAgentForSession(
                   hasSessionModelOverride: false,
                   modelFallbacksOverride: params.modelFallbacksOverride,
                 });
-              const fallbackConfigured = modelFallbackAvailability.kind === "active";
+              const fallbackConfigured =
+                modelFallbackAvailability.kind === "active" ||
+                (modelFallbackAvailability.kind === "rate_limit_only" &&
+                  params.modelRoutingProvenance?.stage === "fallback");
               if (modelFallbackAvailability.kind === "disabled_by_model_override") {
                 log.warn(
                   `[model-fallback] configured fallbacks disabled by user model override run=${params.runId} session=${redactedSessionId}`,

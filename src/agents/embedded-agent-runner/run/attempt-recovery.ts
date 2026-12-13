@@ -668,7 +668,9 @@ export async function recoverEmbeddedRunAttempt(input: {
   if (!currentAttemptReplaySafe || !attempt.replayMetadata.replaySafe) {
     const runContext = getAgentRunContext(params.runId);
     const canFallback =
-      runInput.fallbackConfigured &&
+      (runInput.fallbackConfigured ||
+        (failureReason === "rate_limit" &&
+          params.modelFallbackAvailability?.kind === "rate_limit_only")) &&
       params.isFinalFallbackAttempt === false &&
       runContext !== undefined;
     const canRepairCurrentStep =

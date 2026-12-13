@@ -96,6 +96,7 @@ export function buildRunEntrySelection(
     provider: selection.provider,
     model: selection.model,
     requestedRouteResolution: selection.requestedRouteResolution,
+    modelFallbackAvailability: selection.modelFallbackAvailability,
     agentDir: selection.agentDir,
     fallbacksOverride: selection.fallbacksOverride,
     cyberAccessProgram: run.cyberAccessProgram,

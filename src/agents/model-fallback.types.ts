@@ -9,6 +9,7 @@ export type ModelCandidate = ProviderModelRef;
 
 export type ModelFallbackAvailability =
   | { kind: "active"; models: string[]; source: "explicit" | "inherited" }
+  | { kind: "rate_limit_only"; models: string[] }
   | { kind: "none_configured"; source: "explicit" | "inherited" }
   | { kind: "disabled_by_model_override" }
   | { kind: "disabled_by_model_selection_lock" };

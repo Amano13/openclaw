@@ -8,6 +8,7 @@ import type {
   ModelFallbackStepHandler,
 } from "./model-fallback-attempt.js";
 import type {
+  ModelFallbackAvailability,
   ModelFallbackCandidate,
   ModelFallbackRouteResolution,
 } from "./model-fallback.types.js";
@@ -26,6 +27,7 @@ export type RunWithModelFallbackParams<T> = ModelFallbackRuntimeContext & {
   lane?: string;
   agentDir?: string;
   fallbacksOverride?: string[];
+  modelFallbackAvailability?: ModelFallbackAvailability;
   requestedRouteResolution?: ModelFallbackRouteResolution;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;

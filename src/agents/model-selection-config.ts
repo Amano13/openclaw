@@ -97,19 +97,22 @@ export function resolveModelFallbackAvailability(params: {
     params.modelOverrideSource === "auto" ||
     (params.modelOverrideSource === undefined && params.hasAutoFallbackProvenance === true);
   let hasSessionModelOverride = params.hasSessionModelOverride;
+  let rateLimitOnly = false;
   if (hasSessionModelOverride && !canUseConfiguredFallbacks) {
     if (!params.selectedModel) {
       return { kind: "disabled_by_model_override" };
     }
     const primary = resolveDefaultModelForAgent({ cfg: params.cfg, agentId: params.agentId });
-    if (
-      !primary ||
-      primary.provider !== params.selectedModel.provider ||
-      primary.model !== params.selectedModel.model
-    ) {
+    if (!primary) {
       return { kind: "disabled_by_model_override" };
     }
-    hasSessionModelOverride = false;
+    hasSessionModelOverride =
+      primary.provider !== params.selectedModel.provider ||
+      primary.model !== params.selectedModel.model;
+    if (hasSessionModelOverride && params.modelOverrideSource !== "user") {
+      return { kind: "disabled_by_model_override" };
+    }
+    rateLimitOnly = hasSessionModelOverride;
   }
   const hiddenSubagent = isSubagentSessionKey(params.sessionKey);
   const useSubagentFallbacks = hasSessionModelOverride
@@ -122,10 +125,14 @@ export function resolveModelFallbackAvailability(params: {
     : resolveAgentModelFallbacksOverride(params.cfg, params.agentId);
   const source =
     fallbacksOverride !== undefined || hasSessionModelOverride ? "explicit" : "inherited";
-  return modelFallbackAvailabilityFromModels(
-    fallbacksOverride ?? resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.model),
-    source,
-  );
+  const models =
+    fallbacksOverride ?? resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.model);
+  if (rateLimitOnly) {
+    return models.length
+      ? { kind: "rate_limit_only", models }
+      : { kind: "disabled_by_model_override" };
+  }
+  return modelFallbackAvailabilityFromModels(models, source);
 }
 
 export function resolveEffectiveModelFallbacks(params: {

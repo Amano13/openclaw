@@ -126,12 +126,16 @@ async function runWithModelFallbackInternal<T>(
   if (operatorAuthority) {
     assertAdmittedRunOperatorAuthority(operatorAuthority);
   }
+  const rateLimitOnly =
+    params.modelFallbackAvailability?.kind === "rate_limit_only"
+      ? params.modelFallbackAvailability.models
+      : undefined;
   const plannedCandidates = resolveModelCandidateChain({
     cfg: params.cfg,
     agentId: params.agentId,
     provider: params.provider,
     model: params.model,
-    fallbacksOverride: params.fallbacksOverride,
+    fallbacksOverride: rateLimitOnly ?? params.fallbacksOverride,
     requestedRouteResolution: params.requestedRouteResolution,
     manifestPlugins: params.manifestPlugins,
   });
@@ -139,10 +143,15 @@ async function runWithModelFallbackInternal<T>(
   let candidates = operatorModelPolicy
     ? plannedCandidates.filter(operatorModelPolicy.allows)
     : plannedCandidates;
-  if (operatorModelPolicy && candidates.length === 0) {
+  if (
+    operatorModelPolicy &&
+    (candidates.length === 0 || (rateLimitOnly && candidates[0]?.routeOrigin !== "requested"))
+  ) {
     assertOperatorModelAllowed(operatorAuthority, undefined);
   }
-  const stickyFallback = takeStickyRateLimitFallback(params, candidates);
+  const stickyFallback = rateLimitOnly
+    ? undefined
+    : takeStickyRateLimitFallback(params, candidates);
   candidates = stickyFallback?.candidates ?? candidates;
   await params.prepareCandidateChain?.(candidates);
   const userLockedAuthProfileId = params.userLockedAuthProfileId?.trim() || undefined;
@@ -164,8 +173,17 @@ async function runWithModelFallbackInternal<T>(
       })
     : null;
   const rateLimit = prepareModelFallbackRateLimit(candidates, { ...params, authStore });
-  candidates = rateLimit.candidates;
-  const attempts: FallbackAttempt[] = [...(stickyFallback?.attempts ?? []), ...rateLimit.attempts];
+  let onRateLimit =
+    rateLimitOnly && candidates.length > 1
+      ? [
+          ...candidates.slice(0, 1),
+          ...rateLimit.candidates.filter((candidate) => candidate.routeOrigin !== "requested"),
+        ]
+      : undefined;
+  candidates = onRateLimit ? onRateLimit.slice(0, 1) : rateLimit.candidates;
+  const attempts: FallbackAttempt[] = onRateLimit
+    ? []
+    : [...(stickyFallback?.attempts ?? []), ...rateLimit.attempts];
   const profileIdsByCandidate = new Map<ModelFallbackCandidate, string[]>();
   let lastError: unknown;
   let requestedModelMemoryNotice: typeof MODEL_MEMORY_FAILURE_NOTICE | undefined;
@@ -221,7 +239,13 @@ async function runWithModelFallbackInternal<T>(
     }
   };
 
-  const hasFallbackCandidates = candidates.length > 1;
+  const hasFallbackCandidates = (onRateLimit ?? candidates).length > 1;
+  const enableRateLimitFallback = (reason: FailoverReason | undefined) => {
+    if (onRateLimit && reason === "rate_limit") {
+      candidates = onRateLimit;
+      onRateLimit = undefined;
+    }
+  };
   const requestedCandidate = candidates.find((candidate) => candidate.routeOrigin === "requested");
   const runAttribution = { runId: params.runId, sessionId: params.sessionId, lane: params.lane };
   const runObs = {
@@ -371,7 +395,7 @@ async function runWithModelFallbackInternal<T>(
             candidate,
             isPrimary,
             requestedModel,
-            hasFallbackCandidates,
+            hasFallbackCandidates: onRateLimit ? "rate_limit_only" : hasFallbackCandidates,
             hasRemainingCandidate,
             isAgentHarnessPreflightFailure: isAgentHarnessPreflightError(lastError),
             authRuntime,
@@ -382,6 +406,7 @@ async function runWithModelFallbackInternal<T>(
             sessionId: params.sessionId,
             lane: params.lane,
             pushSkippedAttempt: (error, reason, authMode) => {
+              enableRateLimitFallback(reason);
               const rateLimitReset =
                 !hasFallbackCandidates && reason === "rate_limit" && authStore
                   ? rateLimit.cooldownReset(candidate, authStore)
@@ -448,7 +473,11 @@ async function runWithModelFallbackInternal<T>(
           ...(candidate.configuredFallbackProfileId
             ? { configuredFallbackProfileId: candidate.configuredFallbackProfileId }
             : {}),
-          isFinalFallbackAttempt: rateLimit.isFinalAttempt(candidates, i, tlsFailedProviders),
+          isFinalFallbackAttempt: rateLimit.isFinalAttempt(
+            onRateLimit ?? candidates,
+            i,
+            tlsFailedProviders,
+          ),
           modelRoutingProvenance: {
             requestedProvider: params.provider,
             requestedModel: params.model,
@@ -458,7 +487,7 @@ async function runWithModelFallbackInternal<T>(
           },
         },
         // Keep the lane available while the outer loop still has another candidate.
-        deferSessionSuspension: hasRemainingCandidate,
+        deferSessionSuspension: hasRemainingCandidate || onRateLimit !== undefined,
         onDeferredSessionSuspension: (suspension) => {
           deferredSuspension.pending = suspension;
         },
@@ -615,6 +644,9 @@ async function runWithModelFallbackInternal<T>(
     }
 
     const isKnownFailover = isFailoverError(normalized);
+    if (isKnownFailover) {
+      enableRateLimitFallback(normalized.reason);
+    }
     if (!isKnownFailover && !hasRemainingCandidate) {
       throw err;
     }

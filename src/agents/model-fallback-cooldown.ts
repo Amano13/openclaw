@@ -77,7 +77,7 @@ export async function prepareCooldownProbeAttempt(params: {
   candidate: ModelFallbackCandidate;
   isPrimary: boolean;
   requestedModel: boolean;
-  hasFallbackCandidates: boolean;
+  hasFallbackCandidates: boolean | "rate_limit_only";
   hasRemainingCandidate: boolean;
   isAgentHarnessPreflightFailure: boolean;
   authRuntime: ModelFallbackAuthRuntime;
@@ -141,7 +141,9 @@ export async function prepareCooldownProbeAttempt(params: {
     params.pushSkippedAttempt(error, decision.reason, authMode);
     if (decision.type === "suspend_session" && params.sessionId) {
       const terminalCooldown =
-        !params.hasRemainingCandidate && !params.isAgentHarnessPreflightFailure;
+        !params.hasRemainingCandidate &&
+        !params.isAgentHarnessPreflightFailure &&
+        !(params.hasFallbackCandidates === "rate_limit_only" && decision.reason === "rate_limit");
       emitFailoverEvent({
         sessionId: params.sessionId,
         lane: params.lane,
@@ -214,7 +216,7 @@ function resolveCooldownDecision(params: {
   candidate: ModelCandidate;
   isPrimary: boolean;
   requestedModel: boolean;
-  hasFallbackCandidates: boolean;
+  hasFallbackCandidates: boolean | "rate_limit_only";
   now: number;
   probeThrottleKey: string;
   authRuntime: Pick<
@@ -231,7 +233,11 @@ function resolveCooldownDecision(params: {
       now: params.now,
     }) ?? "unknown";
   let shouldProbe = params.isPrimary && isProbeThrottleOpen(params.now, params.probeThrottleKey);
-  if (shouldProbe && params.hasFallbackCandidates) {
+  if (
+    shouldProbe &&
+    (params.hasFallbackCandidates === true ||
+      (params.hasFallbackCandidates === "rate_limit_only" && inferredReason === "rate_limit"))
+  ) {
     const soonest = params.authRuntime.getSoonestCooldownExpiry(
       params.authStore,
       params.profileIds,

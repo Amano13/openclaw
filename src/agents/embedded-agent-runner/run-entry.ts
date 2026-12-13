@@ -314,6 +314,13 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
       let transition = 0;
       return runWithModelFallback<RunEntryCandidate<T>>({
         ...selection,
+        modelFallbackAvailability:
+          !params.modelResolve?.modelSelectionLocked &&
+          !hookOwnsFallbacks &&
+          !runOptions.forceFallbackRetry &&
+          params.behavior.kind === "channel-delivery"
+            ? selection.modelFallbackAvailability
+            : undefined,
         ...params.identity,
         operatorAuthority,
         stickyRateLimitFallback:

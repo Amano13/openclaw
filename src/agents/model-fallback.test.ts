@@ -49,7 +49,11 @@ import { isFallbackSummaryError } from "./model-fallback-attempt.js";
 import { resolveModelCandidateChain } from "./model-fallback-candidates.js";
 import { runWithImageModelFallback } from "./model-fallback-image.js";
 import { runWithModelFallback as runWithModelFallbackBase } from "./model-fallback-runner.js";
-import { resolveEffectiveModelFallbacks } from "./model-selection-config.js";
+import {
+  resolveEffectiveModelFallbacks,
+  resolveModelFallbackAvailability,
+  modelFallbackOverrideFromAvailability,
+} from "./model-selection-config.js";
 import {
   createAgentRunRestartAbortError,
   resolveAgentRunErrorLifecycleFields,
@@ -892,6 +896,52 @@ describe("runWithModelFallback", () => {
       code: "embedded_error_payload",
       error: rawError,
     });
+  });
+
+  it.each(["rate_limit", "timeout"] as const)(
+    "handles %s on a manual chat selection",
+    async (reason) => {
+      const cfg = makeCfg();
+      const selectedModel = { provider: "ollama", model: "selected" };
+      const modelFallbackAvailability = resolveModelFallbackAvailability({
+        cfg,
+        agentId: "main",
+        selectedModel,
+        hasSessionModelOverride: true,
+        modelOverrideSource: "user",
+      });
+      const failure = new FailoverError(reason, { reason, ...selectedModel });
+      const run = recoverAfter(failure);
+      const result = runWithModelFallback({
+        cfg,
+        ...selectedModel,
+        modelFallbackAvailability,
+        fallbacksOverride: modelFallbackOverrideFromAvailability(modelFallbackAvailability),
+        run,
+      });
+      if (reason === "rate_limit") {
+        await expect(result).resolves.toMatchObject({ model: "claude-haiku-3-5", result: "ok" });
+      } else {
+        await expect(result).rejects.toMatchObject({ reason });
+        expect(run).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
+  it("uses a backup when a manual pick is already rate-limited", async () => {
+    const agentDir = installAuthStore(
+      apiKeyStore(["openai"], {
+        "openai:default": cooldown(Date.now() + 120_000, "picked"),
+      }),
+    );
+    const result = await runWithModelFallback({
+      agentDir,
+      sessionId: "manual-cooldown",
+      model: "picked",
+      modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
+      run: async (_provider, model) => model,
+    });
+    expect(result.result).toBe("backup");
   });
 
   it("throws unrecognized error on last candidate", async () => {

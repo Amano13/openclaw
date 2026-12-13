@@ -321,6 +321,26 @@ it("waits for the provider floor before exhausting recovery and rotating credent
   expect(advance).toHaveBeenCalledTimes(1);
 });
 
+it("reserves the configured backup for a manual selection without shared TPM wording", async () => {
+  controller = createRetryController({
+    runtime: { advanceAttemptAuthProfile: async () => true },
+    runParams: {
+      modelFallbackAvailability: { kind: "rate_limit_only", models: ["fixture/backup"] },
+      modelRoutingProvenance: {
+        requestedProvider: "fixture",
+        requestedModel: "picked",
+        stage: "initial",
+      },
+      isFinalFallbackAttempt: false,
+    },
+  });
+  const retry = { reason: "rate_limit" as const, message: "Please try again in 136ms" };
+  await checkRetry(retry);
+  await checkRetry(retry);
+  await checkRetry(retry, false);
+  await expect(rotate()).resolves.toBe(true);
+});
+
 it.each([-90_000, 0, 90_000])(
   "bounds shared TPM recovery across a %sms wall-clock step by retries and elapsed waiting",
   async (wallStepMs) => {
