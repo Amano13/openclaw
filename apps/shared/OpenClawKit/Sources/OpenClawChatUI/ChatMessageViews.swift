@@ -7,6 +7,47 @@ struct ChatSystemNoticeRow: View {
     // periphery:ignore - Read and written through $isExpanded; Xcode 27 omits the projected-binding reference.
     @State private var isExpanded = false
 
+    #if os(iOS)
+    @Environment(\.openClawAssistantIdentity) private var identity
+    private var column = ChatTranscriptIconColumn()
+
+    var body: some View {
+        if self.notice.collapsesBody {
+            DisclosureGroup(isExpanded: self.$isExpanded) {
+                Text(verbatim: self.notice.body)
+                    .font(OpenClawChatTypography.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, self.column.width + self.column.spacing)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(OpenClawChatTheme.divider)
+                            .frame(width: 1)
+                            .frame(width: self.column.width)
+                            .accessibilityHidden(true)
+                    }
+            } label: {
+                Text("Background task")
+            }
+            .disclosureGroupStyle(ChatInlineDisclosureStyle(header: .systemNotice))
+        } else {
+            ChatToolRowLabel(icon: Image(systemName: self.notice.kind == .generic ? "cpu" : "arrow.clockwise")) {
+                self.noticeText
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var noticeText: Text {
+        guard self.notice.kind == .restartRecovery else { return Text(verbatim: self.notice.body) }
+        if let name = ChatPayloadDecoding.trimmedNonEmptyString(self.identity.name) {
+            return Text(verbatim: String(
+                format: String(localized: "Gateway restarted mid-reply. %@ was asked to finish the response."),
+                name))
+        }
+        return Text("Gateway restarted mid-reply. The agent was asked to finish the response.")
+    }
+    #else
     var body: some View {
         if self.notice.collapsesBody {
             DisclosureGroup(isExpanded: self.$isExpanded) {
@@ -19,17 +60,9 @@ struct ChatSystemNoticeRow: View {
                     systemImage: self.notice.systemImage,
                     label: self.notice.label,
                     metric: nil)
-                    #if os(iOS)
-                        .labelContent
-                    #endif
             }
             .foregroundStyle(.secondary)
             .tint(.secondary)
-            #if os(iOS)
-            // Inside the iOS List a default DisclosureGroup turns into an outline row that the
-            // label tap does not toggle; keep the inline label + chevron behaviour.
-            .disclosureGroupStyle(ChatInlineDisclosureStyle(header: .systemNotice))
-            #endif
             .padding(.vertical, 4)
         } else {
             VStack(spacing: 8) {
@@ -48,6 +81,7 @@ struct ChatSystemNoticeRow: View {
             .accessibilityLabel(Text(verbatim: "\(self.notice.label), \(self.notice.body)"))
         }
     }
+    #endif
 }
 
 #if os(iOS)
@@ -55,7 +89,17 @@ struct ChatSystemNoticeRow: View {
 /// chevron, 44 pt target) that never moves, with content easing in below it. A default
 /// DisclosureGroup there turns into an outline row that the label tap does not toggle.
 struct ChatInlineDisclosureStyle: DisclosureGroupStyle {
-    enum Header { case plain, toolGroup, systemNotice }
+    enum Header {
+        case plain, toolGroup, systemNotice
+
+        var icon: Image? {
+            switch self {
+            case .plain: nil
+            case .toolGroup: Image(decorative: "wrench", bundle: .module)
+            case .systemNotice: Image(systemName: "cpu")
+            }
+        }
+    }
 
     var header: Header = .plain
 
@@ -86,18 +130,11 @@ private struct ChatInlineDisclosure: View {
                     readingPosition?.disclosureDidSettle()
                 }
             } label: {
-                let label = ChatToolRowLabel(
-                    asset: self.header == .toolGroup ? "wrench" : nil,
+                ChatToolRowLabel(
+                    icon: self.header.icon,
                     disclosure: .degrees(self.configuration.isExpanded ? 90 : 0))
                 {
                     self.configuration.label
-                }
-                Group {
-                    if self.header == .systemNotice {
-                        ChatSystemRules { label }
-                    } else {
-                        label
-                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())

@@ -918,6 +918,22 @@ extension OpenClawSnapshotUITests {
         XCTAssertTrue(spokenFirst.exists, "SPOKEN_ROW_FOLDED_INTO_WORK")
     }
 
+    func testRestartNotices() throws {
+        self.launchApp(
+            for: ScreenshotTarget(initialTab: "chat", initialDestination: "chat", name: "restart-notices"),
+            additionalArguments: ["--openclaw-restart-notices-fixture", "--openclaw-no-reactions-fixture"])
+        let app = try XCTUnwrap(self.app)
+        XCTAssertTrue(app.staticTexts["Export the review notes when the build finishes."].waitForExistence(timeout: 8))
+        self.attachScreenshot(named: "restart-notices")
+        XCTAssertTrue(app.buttons["Background task"].exists)
+        XCTAssertTrue(app.staticTexts["Gateway restarted after installing an update."].exists)
+        XCTAssertTrue(app.staticTexts["Gateway restarted mid-reply. Molty was asked to finish the response."].exists)
+        app.buttons["Background task"].tap()
+        XCTAssertTrue(app.staticTexts["The background export finished. The review notes are ready."]
+            .waitForExistence(timeout: 5))
+        self.attachScreenshot(named: "restart-notices-open")
+    }
+
     func testSystemNoticesExpandAndCollapseWithoutLosingTheirBody() throws {
         self.launchApp(
             for: ScreenshotTarget(
