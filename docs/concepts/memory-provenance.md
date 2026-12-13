@@ -92,13 +92,7 @@ including its merged or superseded parents. Their origin rows remain while
 those excerpts remain, even after backup rotation. Diary history has no
 automatic expiry; long revision histories can retain growing origin sets.
 
-When backfill coalesces the same claim from several sessions, it retains every
-source origin without counting the repeated claim as extra evidence.
-Session-backfill diary lines also carry markers tied to source origins before
-publication. This includes REM facts, reflections, and combined claims, even
-when displayed citations are shortened or a later apply step fails. Forgetting
-any contributing session removes the whole marked line, not unrelated diary
-lines. Earlier unmarked backfill diaries do not gain lineage retroactively.
+Explicit [session imports](/cli/memory#memory-session-backfill) store a source reference on each excerpt. Forgetting a source session removes its imported lines, not the whole day's file. Older unmarked diary text does not gain lineage retroactively.
 
 Coverage is not universal. Handwritten notes, direct agent edits, and entries
 staged before lineage tracking may lack entry origins. The report's
@@ -111,7 +105,7 @@ references or exact corpus quotations may still match the file scrub.
 
 ### The admission boundary
 
-The former session ingestion policy does not control raw transcript indexing, agent writes, or session-memory hooks. Use tool permissions and hook settings to control new writes. To exclude an existing session from indexing, review the `memory forget --dry-run` report before applying it.
+The [session import policy](/reference/memory-config#memory-admission-policy) excludes matching sessions from preview and apply. It does not control raw transcript indexing, agent writes, or session-memory hooks. Use tool permissions and hook settings to control new writes. To exclude an existing session from indexing, review the `memory forget --dry-run` report before applying it.
 
 ## Deletion: purging what a session produced
 

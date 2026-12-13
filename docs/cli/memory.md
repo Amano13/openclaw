@@ -1,5 +1,5 @@
 ---
-summary: "CLI reference for `openclaw memory` (status/index/reset/search/forget)"
+summary: "CLI reference for `openclaw memory` (status/index/reset/search/forget/session-backfill)"
 read_when:
   - You want to index or search semantic memory
   - You're debugging memory availability or indexing
@@ -16,7 +16,7 @@ provenance-based deletion.
 Provided by the bundled `memory-core` plugin. `plugins.slots.memory` selects
 `memory-core` by default. Other memory plugins expose their own CLI namespaces.
 
-`search` routes through the local Gateway when it is running and preserves the requested agent and result limits. Other commands require
+`search` and `session-backfill` route through the local Gateway when it is running. A routed import stays with that Gateway until it finishes. Other commands and imports with `--archive-files` require
 the local Gateway to be stopped. Diagnostics and previews can initialize writable
 stores. Stop the Gateway through its service
 owner, run the command, then restart it. Commands refuse before opening those
@@ -472,6 +472,24 @@ external backups also require separate review. In particular,
 [session deletion](/cli/sessions#delete-sessions) ordinarily retains a
 deleted-transcript archive; it is not an erasure of every conversation copy.
 </Warning>
+
+## `memory session-backfill`
+
+Preview trusted excerpts from retained conversations, oldest unprocessed day first. Nothing is imported until you choose **Apply** in **Import memory → From past sessions** or pass `--apply`.
+
+```bash
+openclaw memory session-backfill --agent main --from 2026-01-01 --to 2026-01-31
+openclaw memory session-backfill --agent main --from 2026-01-01 --to 2026-01-31 --apply --json
+openclaw memory session-backfill --agent main --rollback
+```
+
+Dates are inclusive in the configured user timezone or the local timezone. `--limit-days` limits each batch to 92 days by default. Preview returns one bounded batch; `--apply` continues until the selected range is exhausted. `--json` reports counts and sample excerpts. Repeating an import skips processed messages.
+
+Only eligible owner and agent messages are included. Tool output, untrusted turns, forgotten sessions, and [excluded sources](/reference/memory-config#memory-admission-policy) stay out. `--archive-files <path...>` can inspect external transcripts offline, but ownership claims in those files do not make them trusted.
+
+Imported excerpts are ordinary searchable Markdown under `memory/session-backfill/<agent-id>/YYYY-MM-DD.md`. They follow workspace memory access and indexing rules even when session search is off. If file watching is disabled, run `openclaw memory index --agent main` after importing or rolling back. Imports do not rewrite your daily notes, `MEMORY.md`, or original conversations.
+
+`--rollback` removes this agent's unchanged imported excerpts and rewinds their import cursors. It preserves edited excerpts, unrelated notes, and forgotten-session exclusions. It does not accept date ranges, archive files or `--apply`. Use [`memory forget`](#memory-forget) instead when a session must stay excluded.
 
 ## SecretRef gateway dependency
 

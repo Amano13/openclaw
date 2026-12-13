@@ -19,6 +19,7 @@ import {
   memoryIndexFixture,
 } from "./memory-forget.suite.test-support.js";
 import { seedMemoryForgetSession } from "./memory-forget.test-helpers.js";
+import { runSessionBackfill } from "./session-backfill.js";
 
 vi.mock("openclaw/plugin-sdk/process-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("openclaw/plugin-sdk/process-runtime")>();
@@ -383,6 +384,33 @@ describe("memory forget", () => {
     ).resolves.toMatchObject({ originClass: "untrusted" });
     expect(await readText(corpusPath)).toBe(retainedCorpus);
     expect(await h.readEntries(DREAMING_MEMORY_BACKUP_NAMESPACE)).toEqual([backup(retainedMemory)]);
+  });
+
+  it("removes imported excerpts when their source session is forgotten", async () => {
+    await seedMemoryForgetSession("backfilled");
+    const nowMs = Date.parse("2026-08-26T12:00:00.000Z");
+    const privateFact = "The project launch code is amber-indigo.";
+    await h.append("backfilled", {
+      role: "user",
+      content: privateFact,
+      timestamp: nowMs,
+      __openclaw: { senderIsOwner: true },
+    });
+    const applied = await runSessionBackfill({
+      agentId: "main",
+      workspaceDir: h.workspaceDir,
+      apply: true,
+      timezone: "UTC",
+    });
+    expect(applied.stagedEntries).toBe(1);
+    const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
+    const note = "An unrelated note.\n";
+    await fs.appendFile(file, note);
+    await forget("backfilled");
+    expect(await readText(file)).toBe(note);
+    expect(
+      (await runSessionBackfill({ agentId: "main", workspaceDir: h.workspaceDir })).candidateCount,
+    ).toBe(0);
   });
 
   it("does not purge a dotted-suffix session when an unresolved selector is its prefix", async () => {

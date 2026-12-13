@@ -9,7 +9,10 @@ import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshot,
 } from "openclaw/plugin-sdk/runtime-config-snapshot";
-import { upsertSessionEntry } from "openclaw/plugin-sdk/session-store-runtime";
+import {
+  normalizeSessionDeliveryState,
+  upsertSessionEntry,
+} from "openclaw/plugin-sdk/session-store-runtime";
 import { appendSessionTranscriptMessageByIdentity } from "openclaw/plugin-sdk/session-transcript-runtime";
 import { resolveOpenClawAgentSqlitePath } from "openclaw/plugin-sdk/sqlite-runtime";
 import { closeOpenClawAgentDatabasesForTest } from "openclaw/plugin-sdk/sqlite-runtime-testing";
@@ -136,6 +139,10 @@ afterEach(() => {
 
 const inactiveMemorySecretDiagnostic = "memory.search.remote.apiKey inactive"; // pragma: allowlist secret
 
+function memoryCoreConfig(config: Record<string, unknown>) {
+  return { plugins: { entries: { "memory-core": { config } } } };
+}
+
 function memoryStatus(overrides: Record<string, unknown> = {}) {
   return {
     backend: "builtin" as const,
@@ -165,6 +172,16 @@ function mockStatus(
     close: vi.fn(async () => {}),
     ...methods,
   });
+}
+
+function workspaceManager(workspaceDir: string) {
+  return { status: () => memoryStatus({ workspaceDir }), close: vi.fn(async () => {}) };
+}
+
+function mockWorkspace(workspaceDir: string) {
+  const manager = workspaceManager(workspaceDir);
+  mockManager(manager);
+  return manager.close;
 }
 
 function loggedOutput(spy: ReturnType<typeof vi.spyOn>): string {
@@ -385,6 +402,74 @@ it.each([
   getRuntimeConfig.mockReturnValue(configuredAgents);
   await expect(run(["status", "--agent", agentId])).rejects.toThrow(message);
   expect(getMemorySearchManager).not.toHaveBeenCalled();
+});
+
+it("drains admitted session backfill in one apply command before preview", async () => {
+  const workspaceDir = path.join(workspaceFixtureRoot, `session-backfill-${workspaceCaseId++}`);
+  vi.stubEnv("OPENCLAW_STATE_DIR", path.join(workspaceDir, "state"));
+  vi.stubEnv("OPENCLAW_CONFIG_PATH", path.join(workspaceDir, "openclaw.json"));
+  await fs.mkdir(workspaceDir, { recursive: true });
+  getRuntimeConfig.mockReturnValue(
+    memoryCoreConfig({
+      memoryPolicy: { excludeSessions: { channels: ["discord"] } },
+    }),
+  );
+  await seedCliBackfillTranscript("drain", ["2026-01-01", "2026-01-02", "2026-01-03"]);
+  await seedCliBackfillTranscript("excluded", ["2026-01-04"], {
+    delivery: normalizeSessionDeliveryState({
+      context: { channel: "discord", to: "channel:admission-fixture" },
+      origin: { provider: "discord", to: "channel:admission-fixture" },
+    }),
+  });
+  mockWorkspace(workspaceDir);
+  const applyJson = spyRuntimeJson(defaultRuntime);
+  await run("session-backfill --agent main --limit-days 1 --apply --json");
+  expect(jsonValue(applyJson)).toMatchObject({
+    batchCount: 3,
+    candidateCount: 3,
+    batches: [{ candidates: 1 }, { candidates: 1 }, { candidates: 1 }],
+  });
+  mockWorkspace(workspaceDir);
+  applyJson.mockClear();
+  await run("session-backfill --agent main --limit-days 1 --json");
+  expect(jsonValue(applyJson)).toMatchObject({
+    candidateCount: 0,
+  });
+});
+
+it.each([
+  [false, "Memory session-backfill requires a resolvable workspace directory."],
+  [
+    true,
+    "Memory session-backfill --rollback cannot be combined with input, range, or --apply options.",
+  ],
+] as const)(
+  "rejects local session rollback with archive input (workspace resolved: %s)",
+  async (resolved, message) => {
+    const { runMemorySessionBackfill } = await import("./cli-session-backfill.runtime.js");
+    const workspaceDir = await createWorkspace();
+    const close = mockWorkspace(resolved ? workspaceDir : " ");
+    const json = spyRuntimeJson(defaultRuntime);
+
+    await expect(
+      runMemorySessionBackfill({ rollback: true, archiveFiles: ["archive.jsonl"], json: true }),
+    ).rejects.toThrow(new Error(message));
+    expect(close).toHaveBeenCalledOnce();
+    expect(json).not.toHaveBeenCalled();
+  },
+);
+
+it("allows local session rollback with an empty archive list and a limit", async () => {
+  const { runMemorySessionBackfill } = await import("./cli-session-backfill.runtime.js");
+  const workspaceDir = await createWorkspace();
+  mockWorkspace(workspaceDir);
+  const json = spyRuntimeJson(defaultRuntime);
+
+  await runMemorySessionBackfill({ rollback: true, archiveFiles: [], limitDays: 1, json: true });
+
+  expect(jsonValue(json)).toMatchObject({
+    rollback: { removedStagedEntries: 0 },
+  });
 });
 
 it("rejects invalid memory numeric options before acquisition", async () => {

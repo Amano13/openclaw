@@ -462,6 +462,7 @@ export const PR_PROTECTED_RUNTIME_TEST_FILES: readonly string[] = [
   "extensions/memory-core/src/memory/manager.fts-only-reindex.test.ts",
   "extensions/memory-core/src/memory/manager.reindex-recovery.test.ts",
   "extensions/memory-core/src/memory/manager.watcher-config.test.ts",
+  "extensions/memory-core/src/session-backfill.test.ts",
   "extensions/memory-core/src/session-ingestion.test.ts",
   "extensions/memory-core/src/session-search-visibility.test.ts",
   "extensions/memory-core/src/standing-intents.async.test.ts",

@@ -47,6 +47,7 @@ const OWNED_DATABASE_SELECTION = new Set([
   "memory index",
   "memory reset",
   "memory search",
+  "memory session-backfill",
   "memory forget",
   "gateway restart",
   "daemon restart",

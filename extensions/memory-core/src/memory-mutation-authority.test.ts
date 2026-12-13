@@ -6,9 +6,13 @@ import {
   registerAgentWorkspaceAccess,
 } from "openclaw/plugin-sdk/agent-workspace-runtime";
 import { collectErrorGraphCandidates } from "openclaw/plugin-sdk/error-runtime";
+import * as sessionCorpus from "openclaw/plugin-sdk/memory-core-host-engine-sessions";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeDreamsFileAtomic } from "./dreaming-dreams-file.js";
 import {
+  SHORT_TERM_LOCK_MAX_ENTRIES,
+  SHORT_TERM_LOCK_NAMESPACE,
+  memoryCoreWorkspaceStateKey,
   DREAMING_SESSION_INGESTION_FILES_NAMESPACE,
   openMemoryCoreStateStore,
   readMemoryCoreWorkspaceEntries,
@@ -18,7 +22,9 @@ import { listMemoryEntryOrigins, recordMemoryEntryOrigins } from "./memory-entry
 import { memoryOrigin } from "./memory-forget.suite.test-support.js";
 import { createMemoryForgetFixture } from "./memory-forget.test-helpers.js";
 import { withMemoryMutationAuthority } from "./memory-mutation-authority.js";
+import { executeSessionBackfillBatch } from "./session-backfill.js";
 import { appendSessionCorpusLines, appendSessionCorpusText } from "./session-ingestion.js";
+import { seedCanonicalTranscript } from "./session-ingestion.test-support.js";
 import { resetMemoryCoreStateForTests } from "./test-helpers.js";
 
 let fixture: Awaited<ReturnType<typeof createMemoryForgetFixture>>;
@@ -162,6 +168,52 @@ describe("memory mutation authority at durable effects", () => {
       }
     },
   );
+
+  it("settles a revoked backfill and releases its workspace for the next owner", async () => {
+    const backfillWorkspace = path.join(workspace, "backfill");
+    await fs.mkdir(backfillWorkspace);
+    await seedCanonicalTranscript("backfill-source", [
+      {
+        role: "user",
+        content: "Always use green tea for the weekly review.",
+        timestamp: "2026-01-02T12:00:00.000Z",
+        owner: true,
+      },
+    ]);
+    const list = sessionCorpus.listSessionTranscriptCorpusEntriesForAgent;
+    const owner = revocableOwner();
+    const discovery = vi
+      .spyOn(sessionCorpus, "listSessionTranscriptCorpusEntriesForAgent")
+      .mockImplementationOnce(async (...args) => {
+        const entries = await list(...args);
+        owner.setCurrent(false);
+        return entries;
+      });
+    const params = {
+      agentId: "main",
+      workspaceDir: backfillWorkspace,
+      apply: true,
+      timezone: "UTC",
+      assertCurrent: owner.assertCurrent,
+    };
+    await expect(executeSessionBackfillBatch(params)).rejects.toThrow("fixture owner revoked");
+    discovery.mockRestore();
+    const locks = openMemoryCoreStateStore({
+      namespace: SHORT_TERM_LOCK_NAMESPACE,
+      maxEntries: SHORT_TERM_LOCK_MAX_ENTRIES,
+    });
+    expect(await locks.lookup(memoryCoreWorkspaceStateKey(backfillWorkspace))).toBeUndefined();
+    const excerpts = path.join(backfillWorkspace, "memory/session-backfill/main/2026-01-02.md");
+    await expect(read(excerpts)).rejects.toMatchObject({ code: "ENOENT" });
+    owner.setCurrent(true);
+    const next = await executeSessionBackfillBatch(params);
+    expect(next.result).toMatchObject({
+      candidateCount: 1,
+      stagedEntries: 1,
+    });
+    expect(await read(excerpts)).toContain("Always use green tea for the weekly review.");
+    expect(await locks.lookup(memoryCoreWorkspaceStateKey(backfillWorkspace))).toBeUndefined();
+  });
 
   it.each(["hardlink", "parent symlink"] as const)(
     "refuses a guarded corpus append through a %s without changing its target",

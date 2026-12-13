@@ -23,6 +23,8 @@ import { runInMemoryTestBackgroundContext } from "./memory/background-context.te
 import * as cpuRuntime from "./memory/manager-cpu-worker-runtime.js";
 import * as generationLease from "./memory/manager-index-generation-lease.js";
 import { createManagerIndexFixture } from "./memory/manager-index.test-support.js";
+import { runSessionBackfill } from "./session-backfill.js";
+import { seedCanonicalTranscript } from "./session-ingestion.test-support.js";
 import { createMemoryGetTool, createMemorySearchTool, testing } from "./tools.js";
 
 const { closeAllMemorySearchManagers, getMemorySearchManager } = await import("./memory/index.js");
@@ -87,6 +89,36 @@ describe("memory_search real manager", () => {
       messages: [{ role, content, timestamp: "2026-08-30T09:00:00.000Z" }],
     });
   }
+
+  it("finds explicit session imports with session search off and drops reverted excerpts", async () => {
+    const cfg = keywordConfig();
+    const workspaceDir = fixture.paths.workspace;
+    await seedCanonicalTranscript("explicit-import", [
+      {
+        role: "user",
+        owner: true,
+        content: "My project codename is Amberwombat.",
+        timestamp: "2026-01-09T12:00:00.000Z",
+      },
+    ]);
+    const manager = await indexedManager(cfg);
+    const query = () => manager.search("Amberwombat", { minScore: 0 });
+    expect(await query()).toEqual([]);
+    const opts = { agentId: "main", workspaceDir, timezone: "UTC" };
+    expect((await runSessionBackfill({ ...opts, apply: true })).stagedEntries).toBe(1);
+    await manager.sync({ reason: "test", force: true });
+    expect(await query()).toEqual([
+      expect.objectContaining({
+        source: "memory",
+        path: "memory/session-backfill/main/2026-01-09.md",
+        snippet: expect.stringContaining("Amberwombat"),
+      }),
+    ]);
+    await runSessionBackfill({ ...opts, rollback: true });
+    await manager.sync({ reason: "test", force: true });
+    expect(await query()).toEqual([]);
+    expect((await runSessionBackfill(opts)).candidateCount).toBe(1);
+  });
 
   beforeEach(() => testing.resetMemorySearchToolCooldowns());
   afterEach(() => {

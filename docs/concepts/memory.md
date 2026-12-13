@@ -362,6 +362,10 @@ compaction summarizes the conversation. Check your memory plugin's saved notes
 or records when you need to confirm that a fact was retained.
 </Tip>
 
+## Import past sessions
+
+Use **Import memory → From past sessions** or [`openclaw memory session-backfill`](/cli/memory#memory-session-backfill) to preview and import trusted excerpts. This is an explicit action, not a scheduled sweep. The imported files become searchable through ordinary memory indexing without enabling transcript search.
+
 ## Existing Dreaming data
 
 OpenClaw no longer runs Dreaming. On upgrade, OpenClaw removes the bundled settings and retires recognized scheduled sweeps. It does not install a replacement plugin. Your `MEMORY.md`, including earlier promotions, daily notes, editable `DREAMS.md`, and original session transcripts stay in place.

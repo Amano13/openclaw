@@ -43,6 +43,7 @@ const enMemoryImport = {
     errorDetailsUnavailable: "No error details available.",
     actionToast: {
       importForbidden: "You don’t have permission to import memory.",
+      rollbackForbidden: "You don’t have permission to roll back session memory.",
       checkAccess: "Ask a Gateway admin to check your access.",
       importRejected: "The Gateway rejected the memory import request.",
       reviewImportPlan:
@@ -50,6 +51,20 @@ const enMemoryImport = {
       importUnconfirmed: "Couldn’t confirm the memory import.",
       checkImportDestination:
         "Check the destination workspace or migration report before starting another import.",
+      backfillRejected: "The Gateway rejected the session memory import request.",
+      reviewBackfillRange: "Review the destination agent and session date range.",
+      backfillStopped: "Session memory import stopped.",
+      backfillPartialAccess:
+        "Earlier batches were processed. Ask a Gateway admin to check your access.",
+      backfillPartialReview:
+        "Earlier batches were processed. Review the destination agent and session date range.",
+      backfillStalled: "Session memory import stopped making progress.",
+      backfillCompletionUnverified: "Couldn’t verify that the session memory import finished.",
+      backfillUnconfirmed: "Couldn’t confirm the session memory import.",
+      rollbackRejected: "The Gateway rejected the session memory rollback request.",
+      reviewRollbackAgent: "Cancel, choose Refresh, and review the destination agent.",
+      rollbackUnconfirmed: "Couldn’t confirm the session memory rollback.",
+      checkImportedMemory: "Check this agent’s imported memory files before making more changes.",
     },
     title: "Import agent memory",
     subtitle:
@@ -58,6 +73,41 @@ const enMemoryImport = {
     chooseAgent: "Choose an agent",
     replaceExisting: "Replace existing files",
     replaceHint: "Existing destination files are backed up before replacement.",
+    backfill: {
+      title: "From past sessions",
+      subtitle:
+        "Import trusted excerpts from past sessions into searchable memory files. Your original conversations stay unchanged.",
+      dateRange: "Session date range",
+      dateRangeHint: "Leave both dates blank to scan the full available range.",
+      from: "From",
+      to: "To",
+      actions: "Backfill",
+      preview: "Preview",
+      previewing: "Previewing…",
+      apply: "Apply",
+      applying: "Applying…",
+      rollback: "Rollback",
+      previewSummary: "Candidates: {candidates} · Days: {days}",
+      previewTruncated:
+        "This preview shows the first bounded batch. Apply continues through the remaining candidates.",
+      candidateCount: "Candidates: {count}",
+      legacyMatches:
+        "OpenClaw left out some messages to avoid duplicates. It couldn’t tell whether they’d already been imported.",
+      noCandidates: "No new trusted session candidates were found.",
+      progress: "Processed {days} days · {staged} imported into searchable memory",
+      processedCandidates: "{count} session candidates processed",
+      processedDayCountOne: "{count} day processed",
+      processedDayCount: "{count} days processed",
+      complete: "Imported into searchable memory: {count}",
+      rollbackConfirmTitle: "Rollback session backfill?",
+      rollbackConfirmDescription:
+        "Remove only unchanged excerpts imported for this agent. Edited excerpts, other notes and original conversations stay in place.",
+      rollbackWarning:
+        "Session backfill cursors are rewound, so those excerpts can be imported again.",
+      rollbackComplete: "Session backfill rolled back",
+      rollbackCounts: "Imported excerpts removed: {staged}",
+      unavailable: "Importing from past sessions isn’t available on this Gateway.",
+    },
   },
 } satisfies TranslationMap;
 

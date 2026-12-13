@@ -57,6 +57,17 @@ export function scrubMemoryContent(params: {
       index -= 1;
       continue;
     }
+    const imported = /^- \[([^\]]+)#L\d+\] .* <!-- openclaw:session-import:[\w-]{43} -->\r?$/u.exec(
+      lines[index] ?? "",
+    );
+    if (imported) {
+      if (referencesSession(imported[1]!, params.agentId, params.sessionIds)) {
+        lines.splice(index, 1);
+        removedLines++;
+        index--;
+      }
+      continue;
+    }
     if (!referencesSession(lines[index] ?? "", params.agentId, params.sessionIds)) {
       continue;
     }

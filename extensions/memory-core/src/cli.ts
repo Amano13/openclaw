@@ -16,7 +16,9 @@ import type {
 } from "./cli.types.js";
 import { configureMemoryCoreState } from "./dreaming-state.js";
 import type { MemoryCoreRuntimeHost } from "./memory/runtime-host.js";
+import type { MemorySessionBackfillOptions } from "./session-backfill-contract.js";
 
+const DEFAULT_SESSION_BACKFILL_LIMIT_DAYS = 92;
 const DECIMAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
 function memoryCliNumberOption(
@@ -88,6 +90,10 @@ export function registerMemoryCli(program: Command, hostOptions?: MemoryCoreRunt
           [
             "openclaw memory forget --hook-source gmail --dry-run",
             "Preview deletion of memories derived from matching sessions.",
+          ],
+          [
+            "openclaw memory session-backfill --agent main --from 2026-01-01",
+            "Preview trusted session excerpts.",
           ],
           ["openclaw memory status --json", "Output machine-readable JSON (good for scripts)."],
         ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/memory", "docs.openclaw.ai/cli/memory")}\n`,
@@ -182,6 +188,27 @@ export function registerMemoryCli(program: Command, hostOptions?: MemoryCoreRunt
         const runtime = await import("./cli.runtime.js");
         await runtime.runMemoryForget(opts);
       });
+    });
+
+  agentCommand("session-backfill", "Preview or import trusted excerpts from retained sessions")
+    .option("--from <YYYY-MM-DD>", "Oldest transcript day to include")
+    .option("--to <YYYY-MM-DD>", "Newest transcript day to include")
+    .option(
+      "--limit-days <n>",
+      `Maximum unprocessed days (default: ${DEFAULT_SESSION_BACKFILL_LIMIT_DAYS})`,
+      memoryCliNumberOption("--limit-days", "positive integer"),
+      DEFAULT_SESSION_BACKFILL_LIMIT_DAYS,
+    )
+    .option("--apply", "Import trusted session excerpts into searchable memory", false)
+    .option("--rollback", "Remove unchanged session excerpts imported for this agent", false)
+    .option(
+      "--archive-files <path...>",
+      "Also inspect foreign transcript archive files conservatively",
+    )
+    .option("--json", "Print JSON")
+    .action(async (opts: MemorySessionBackfillOptions) => {
+      const { runMemorySessionBackfillCli } = await import("./cli-session-backfill.js");
+      await runMemorySessionBackfillCli(opts, hostOptions);
     });
 
   memory.action(() => {
