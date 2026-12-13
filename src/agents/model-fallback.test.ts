@@ -928,10 +928,23 @@ describe("runWithModelFallback", () => {
     },
   );
 
+  it("does not prepare a dormant backup for a healthy manual selection", async () => {
+    const prepared: string[] = [];
+    await runWithModelFallback({
+      model: "picked",
+      modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
+      prepareCandidateChain: (chain) => {
+        prepared.push(...chain.map(({ model }) => model));
+      },
+      run: async (_provider, model) => model,
+    });
+    expect(prepared).toEqual(["picked"]);
+  });
+
   it("uses a backup when a manual pick is already rate-limited", async () => {
     const agentDir = installAuthStore(
       apiKeyStore(["openai"], {
-        "openai:default": cooldown(Date.now() + 120_000, "picked"),
+        "openai:default": cooldown(Date.now() + 5 * 60_000, "picked"),
       }),
     );
     const result = await runWithModelFallback({
@@ -942,6 +955,7 @@ describe("runWithModelFallback", () => {
       run: async (_provider, model) => model,
     });
     expect(result.result).toBe("backup");
+    expect(result.attempts).toMatchObject([{ model: "picked", reason: "rate_limit" }]);
   });
 
   it("throws unrecognized error on last candidate", async () => {
