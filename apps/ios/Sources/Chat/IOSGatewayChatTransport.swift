@@ -419,6 +419,7 @@ ChatPRReaderTransport {
                 archived: false,
                 includeGlobal: false,
                 spawnedBy: parentKey,
+                includeDerivedTitles: true,
                 offset: offset,
                 configuredAgentsOnly: true)
             let data = try await gateway.request(request, ifCurrentRoute: route)
