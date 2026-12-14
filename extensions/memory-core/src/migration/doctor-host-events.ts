@@ -11,7 +11,9 @@ import {
   resolveMemoryHostEventArchivePath,
   type ReadyLegacyMemoryHostEventSource,
 } from "./doctor-host-event-sources.js";
-import { isRetiredMemoryEvent } from "./retired-memory-events.js";
+import { reportReview } from "./doctor-memory-reports.js";
+import { memoryNoteReader } from "./doctor-retired-memory-files.js";
+import { retiredMemoryEvents } from "./retired-memory-events.js";
 
 type StoredMemoryHostEvent = {
   kind: "event";
@@ -271,9 +273,22 @@ async function migrateLegacyMemoryHostEventSource(params: {
     }
     const firstCandidateOrdinal =
       source.storage === "archive" && previousCheckpoint ? previousCheckpoint.recordCount : 0;
-    const candidateRecords = records
-      .slice(firstCandidateOrdinal)
-      .filter(({ value }) => !isRetiredMemoryEvent(value.event));
+    const pending = records.slice(firstCandidateOrdinal);
+    const retired = retiredMemoryEvents(pending.map(({ value }) => value.event));
+    if (retired.size) {
+      const review = reportReview(
+        source.configuredWorkspaceDir,
+        params.context,
+        source.workspaceDir,
+      );
+      const notes = memoryNoteReader(source.root);
+      for (const { value } of pending) {
+        if (value.event.type === "memory.dream.completed") {
+          await review.capture(notes, value.event, value.recordedAt);
+        }
+      }
+    }
+    const candidateRecords = pending.filter(({ value }) => !retired.has(value.event));
     const store = params.context.openPluginStateKeyedStore<StoredMemoryHostEvent>({
       namespace: MEMORY_HOST_EVENTS_NAMESPACE,
       maxEntries: MAX_MEMORY_HOST_EVENTS,

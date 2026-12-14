@@ -19,7 +19,11 @@ function missing(error: unknown) {
 const titles = { light: "Light Sleep", rem: "REM Sleep" };
 const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
-export function reportReview(workspaceDir: string, context: PluginDoctorStateMigrationContext) {
+export function reportReview(
+  workspaceDir: string,
+  context: PluginDoctorStateMigrationContext,
+  canonicalDir = workspaceDir,
+) {
   const store = context.openPluginStateKeyedStore<string>({
     namespace: "memory-report-review",
     maxEntries: 10000,
@@ -43,8 +47,11 @@ export function reportReview(workspaceDir: string, context: PluginDoctorStateMig
       const relative = `memory/dreaming/${event.phase}/${name}`;
       if (
         !/^\d{4}-\d{2}-\d{2}\.md$/u.test(name) ||
-        event.reportPath !== path.join(workspaceDir, relative) ||
-        event.inlinePath !== path.join(workspaceDir, "memory", name)
+        ![workspaceDir, canonicalDir].some(
+          (dir) =>
+            event.reportPath === path.join(dir, relative) &&
+            event.inlinePath === path.join(dir, "memory", name),
+        )
       ) {
         return;
       }

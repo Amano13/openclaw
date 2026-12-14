@@ -143,10 +143,10 @@ it("keeps mixed files, links and unrelated events, retaining only live quotation
   };
   const ordinary = {
     type: "memory.recall.recorded",
-    query: "ordinary",
-    timestamp: dream.timestamp,
-    resultCount: 0,
-    results: [],
+    query: "__dreaming_daily__:2026-01-01",
+    timestamp: "2026-01-01T01:02:03Z",
+    resultCount: 1,
+    results: [{ path: "memory/2026-01-01.md", startLine: 1, endLine: 1, score: 0.62 }],
   };
   for (const [id, event] of [
     ["dream", dream],

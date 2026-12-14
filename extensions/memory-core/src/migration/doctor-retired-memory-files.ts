@@ -5,11 +5,11 @@ import { isDeepStrictEqual } from "node:util";
 import { root } from "@openclaw/fs-safe/root";
 import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
-import { isRetiredMemoryEvent } from "./retired-memory-events.js";
+import { retiredMemoryEvents } from "./retired-memory-events.js";
 
 export type WorkspaceRoot = Awaited<ReturnType<typeof root>>;
 export type MemoryNoteReader = Pick<WorkspaceRoot, "read" | "readText">;
-export function memoryNoteReader(files: WorkspaceRoot) {
+export function memoryNoteReader(files: Pick<WorkspaceRoot, "rootReal">) {
   let reader: Promise<MemoryNoteReader> | undefined;
   return () =>
     (reader ??= root(files.rootReal, {
@@ -158,10 +158,9 @@ export async function retiredMemoryFiles(files: WorkspaceRoot) {
             await import("openclaw/plugin-sdk/memory-host-events");
           if (
             !records.length ||
-            !records.every(
-              (event) =>
-                isRetiredMemoryEvent(event) &&
-                isDeepStrictEqual(event, normalizeMemoryHostEventRecordForStorage(event)),
+            retiredMemoryEvents(records).size !== records.length ||
+            !records.every((event) =>
+              isDeepStrictEqual(event, normalizeMemoryHostEventRecordForStorage(event)),
             )
           ) {
             continue;

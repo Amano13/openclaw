@@ -23,7 +23,7 @@ import {
   openWorkspace,
   retiredMemoryFiles,
 } from "./doctor-retired-memory-files.js";
-import { isRetiredMemoryEvent } from "./retired-memory-events.js";
+import { retiredMemoryEvents } from "./retired-memory-events.js";
 
 const workspaceNamespaces = [
   "dreaming-daily-ingestion",
@@ -96,7 +96,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
   const corpusPaths = new Set(sources.filter((file) => file.corpus).map((file) => file.relative));
   const checkpoints = new Map<string, () => Promise<void>>();
   const rows: Array<() => Promise<void>> = [];
-  const report = reportReview(workspaceDir, context);
+  const report = reportReview(workspaceDir, context, files?.rootReal);
   const roots = new Set([workspaceDir, files?.rootReal ?? workspaceDir]);
   const open = (namespace: string, maxEntries = 50000) =>
     context.openPluginStateKeyedStore<unknown>({ namespace, maxEntries });
@@ -195,18 +195,28 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
     }
     const events = open("memory-host.events", 10000);
     const existing = await scopedEntries(events, `${prefix}:event`);
-    const retired = existing.filter(
-      ({ value }) => isRecord(value) && value.kind === "event" && isRetiredMemoryEvent(value.event),
+    const stored = existing.flatMap(({ key, value }) =>
+      isRecord(value) && value.kind === "event" ? [{ key, value, event: value.event }] : [],
     );
-    for (const { key, value } of retired) {
-      rows.push(async () => {
-        if (notes && isRecord(value) && typeof value.recordedAt === "number") {
-          await report.capture(notes, value.event, value.recordedAt);
-        }
-        await removeUnchanged(events, key, value);
-      });
+    const retired = retiredMemoryEvents(stored.map((row) => row.event));
+    const completions: Array<() => Promise<void>> = [];
+    for (const { key, value, event } of stored) {
+      if (!retired.has(event)) {
+        continue;
+      }
+      if (isRecord(event) && event.type === "memory.dream.completed") {
+        completions.push(async () => {
+          if (notes && typeof value.recordedAt === "number") {
+            await report.capture(notes, event, value.recordedAt);
+          }
+          await removeUnchanged(events, key, value);
+        });
+      } else {
+        rows.push(() => removeUnchanged(events, key, value));
+      }
     }
-    if (retired.length && retired.length === existing.length) {
+    rows.push(...completions);
+    if (retired.size && retired.size === existing.length) {
       const cursors = open("memory-host.event-cursors", 1000);
       const key = `${prefix}:cursor`;
       const cursor = await cursors.lookup(key);
