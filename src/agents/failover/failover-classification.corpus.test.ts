@@ -91,6 +91,13 @@ it.each([
   ["rate_limit_error", "rate_limit"],
   ["Rate limit reached. Please try again in 2s.", "rate_limit"],
   ["too many requests", "rate_limit"],
+  ["Rate limits have been reached.", "rate_limit"],
+  ["You are being rate limited.", "rate_limit"],
+  ["The provider is rate limiting requests.", "rate_limit"],
+  ["Rate limited for 2 seconds.", "rate_limit"],
+  ["Rate limiting configuration", null],
+  ["Failed to load rate limited configuration.", null],
+  ["Failed to load rate limit error configuration.", null],
   ["Failed to load rate limit configuration", null],
   ["Failed to load rate limit configuration. Please try again in 2s.", null],
 ] satisfies [string, string | null][])(

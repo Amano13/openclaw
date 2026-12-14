@@ -15,7 +15,14 @@ afterEach(() => {
 
 it.each(
   (["exit", "structured output"] as const).flatMap((mode) => [
-    { mode, errorText: "Rate limit reached. Please try again in 2s.", limited: true },
+    {
+      mode,
+      errorText: "Rate limit reached. Please try again in 2s.",
+      limited: true,
+      resetAfterMs: 2_000,
+    },
+    { mode, errorText: "Rate limit has been exceeded.", limited: true },
+    { mode, errorText: "Failed to load rate limiting configuration.", limited: false },
     {
       mode,
       errorText: "Failed to load rate limit configuration. Please try again in 2s.",
@@ -25,7 +32,8 @@ it.each(
   ]),
 )(
   "only activates a manual backup for a rate limit on $mode: $errorText",
-  async ({ mode, errorText, limited }) => {
+  async ({ mode, errorText, limited, ...reset }) => {
+    const resetAfterMs = "resetAfterMs" in reset ? reset.resetAfterMs : undefined;
     const now = 1_700_000_000_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const context = buildPreparedCliRunContext({
@@ -77,7 +85,7 @@ it.each(
           reason: "rate_limit",
           status: 429,
           rawError: errorText,
-          rateLimitResetAt: now + 2_000,
+          rateLimitResetAt: resetAfterMs === undefined ? undefined : now + resetAfterMs,
         });
       } else {
         await expect(result).rejects.toThrow(errorText);

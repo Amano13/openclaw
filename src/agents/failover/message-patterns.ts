@@ -153,7 +153,11 @@ const RATE_LIMIT_429_RE =
   /^\s*429\b|\b(?:https?|status(?:[ _-]?code)?|response(?:[ _-]?code)?|http(?:[ _-]?status)?)\b[\s:=#"'(]{0,6}429\b|["'](?:status|code)["']\s*:\s*429\b|\b429\b[\s:)\].,-]*(?:rate[_ -]?limit(?:ed|ing)?|too many requests|resource has been exhausted|quota(?:\s+(?:exceeded|exhausted|depleted|reached))?)\b/i;
 const ERROR_PATTERNS = {
   rateLimit: [
-    /\brate[_ ]limit(?:ed|ing|[_ ](?:error|exceeded|reached))\b|(?:^|:\s*)rate[_ ]limit(?:[.!](?:\s|$)|\s*$)/i,
+    /\brate_limit(?:ed|_error|_exceeded|_reached)\b/i,
+    /\brate[_ ]limits? (?:(?:(?:has|have|had) been|is|are|was|were) )?(?:exceeded|reached)\b/i,
+    /(?:^|:\s*)rate[_ ]limit(?:ed|ing| error)?(?:[.!:](?:\s|$)|\s*$)/i,
+    /(?:^|:\s*)rate[_ ]limited (?:by|for|until)\b/i,
+    /\b(?:(?:being|been|still|currently) rate[_ ]limited|(?:am|is|are|was|were)(?: currently)? rate[_ ]limit(?:ed|ing))\b/i,
     /\b(?:exceed(?:ed|s)?|reach(?:ed|es)?|hit)\b[^.!?\r\n]*\brate[_ ]limits?\b/i,
     RATE_LIMIT_429_RE,
     /too many (?:concurrent )?requests/i,
