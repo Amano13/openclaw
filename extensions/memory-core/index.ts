@@ -17,6 +17,7 @@ import {
   definePluginEntry,
   type AnyAgentTool,
   type OpenClawPluginToolContext,
+  type OpenClawPluginApi,
 } from "openclaw/plugin-sdk/plugin-entry";
 import type { OpenKeyedStoreOptions } from "openclaw/plugin-sdk/plugin-state-runtime";
 import { registerMemoryCoreCli } from "./cli-metadata.js";
@@ -210,6 +211,80 @@ function createLazyMemoryRuntime(host: MemoryCoreRuntimeHost): MemoryPluginRunti
   };
 }
 
+function registerStandingIntents(api: OpenClawPluginApi) {
+  let stopIntentMaintenance: (() => void) | undefined;
+  api.registerService({
+    apiVersion: 2,
+    id: "memory-core-standing-intents",
+    reload: { configPrefixes: ["agents"] },
+    async start({ config, scheduler, logger }) {
+      const module = await loadStandingIntentsModule();
+      stopIntentMaintenance = module.startStandingIntentMaintenance({
+        agentIds: listAgentIds(config),
+        scheduler,
+        warn: (message) => logger.warn(message),
+      });
+    },
+    stop() {
+      stopIntentMaintenance?.();
+      stopIntentMaintenance = undefined;
+    },
+  });
+  api.registerTool(
+    {
+      contextVersion: 2,
+      create: (ctx) =>
+        createLazyStandingIntentTool(ctx, (reason) => {
+          api.logger.warn(`memory-core: intent tool unavailable: ${reason}`);
+        }),
+    },
+    { names: ["intent"], workspaceAccess: "execute" },
+  );
+
+  api.on("before_prompt_build", async (event, ctx) => {
+    if (ctx.trigger !== "user") {
+      return undefined;
+    }
+    try {
+      const invocation = ctx.hookInvocation;
+      if (!invocation) {
+        throw new Error("prompt hook invocation support is required; intent matching skipped");
+      }
+      const module = await loadStandingIntentsModule();
+      invocation.assertActive();
+      if (!module.isEligibleStandingIntentTurn(ctx)) {
+        return undefined;
+      }
+      const config = (api.runtime.config?.current?.() ?? api.config) as OpenClawConfig;
+      const agentId = resolveSessionAgentIdStrict({
+        sessionKey: ctx.sessionKey,
+        config,
+        agentId: ctx.agentId,
+      });
+      const intents = await module.matchStandingIntents({
+        agentId,
+        prompt: event.prompt,
+        assertCurrent: invocation.assertActive,
+        ...((ctx.chatId ?? ctx.channelId)
+          ? { channel: (ctx.chatId ?? ctx.channelId) as string }
+          : {}),
+        ...((ctx.channel ?? ctx.messageProvider)
+          ? { provider: (ctx.channel ?? ctx.messageProvider) as string }
+          : {}),
+        ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
+        ...(ctx.senderId ? { senderId: ctx.senderId } : {}),
+      });
+      const prependContext = module.buildStandingIntentContext(intents);
+      return prependContext ? { prependContext } : undefined;
+    } catch (error) {
+      api.logger.warn?.(
+        `memory-core: standing intent matching failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return undefined;
+    }
+  });
+}
+
 export default definePluginEntry({
   id: "memory-core",
   name: "OpenClaw Memory",
@@ -228,6 +303,7 @@ export default definePluginEntry({
     configureMemoryCoreState(openKeyedStore);
     registerSessionBackfillGatewayMethods(api);
     registerMemoryCoreCli(api, host);
+    registerStandingIntents(api);
     if (
       api.registrationMode !== "memory-backend" &&
       normalizePluginsConfig(api.config.plugins).slots.memory !== api.id
@@ -295,24 +371,6 @@ export default definePluginEntry({
       },
       stop: () => stopIndex(() => memoryRuntime.closeAllMemorySearchManagers?.()),
     });
-    let stopIntentMaintenance: (() => void) | undefined;
-    api.registerService({
-      apiVersion: 2,
-      id: "memory-core-standing-intents",
-      reload: { configPrefixes: ["agents"] },
-      async start({ config, scheduler, logger }) {
-        const module = await loadStandingIntentsModule();
-        stopIntentMaintenance = module.startStandingIntentMaintenance({
-          agentIds: listAgentIds(config),
-          scheduler,
-          warn: (message) => logger.warn(message),
-        });
-      },
-      stop() {
-        stopIntentMaintenance?.();
-        stopIntentMaintenance = undefined;
-      },
-    });
     api.registerMemoryCapability({
       recallToolNames: ["memory_search", "memory_get"],
       deterministicRecallToolName: "memory_search",
@@ -359,59 +417,5 @@ export default definePluginEntry({
         { names: [contract.name], workspaceAccess: "execute" },
       );
     }
-
-    api.registerTool(
-      {
-        contextVersion: 2,
-        create: (ctx) =>
-          createLazyStandingIntentTool(ctx, (reason) => {
-            api.logger.warn(`memory-core: intent tool unavailable: ${reason}`);
-          }),
-      },
-      { names: ["intent"], workspaceAccess: "execute" },
-    );
-
-    api.on("before_prompt_build", async (event, ctx) => {
-      if (ctx.trigger !== "user") {
-        return undefined;
-      }
-      try {
-        const invocation = ctx.hookInvocation;
-        if (!invocation) {
-          throw new Error("prompt hook invocation support is required; intent matching skipped");
-        }
-        const module = await loadStandingIntentsModule();
-        invocation.assertActive();
-        if (!module.isEligibleStandingIntentTurn(ctx)) {
-          return undefined;
-        }
-        const config = (api.runtime.config?.current?.() ?? api.config) as OpenClawConfig;
-        const agentId = resolveSessionAgentIdStrict({
-          sessionKey: ctx.sessionKey,
-          config,
-          agentId: ctx.agentId,
-        });
-        const intents = await module.matchStandingIntents({
-          agentId,
-          prompt: event.prompt,
-          assertCurrent: invocation.assertActive,
-          ...((ctx.chatId ?? ctx.channelId)
-            ? { channel: (ctx.chatId ?? ctx.channelId) as string }
-            : {}),
-          ...((ctx.channel ?? ctx.messageProvider)
-            ? { provider: (ctx.channel ?? ctx.messageProvider) as string }
-            : {}),
-          ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
-          ...(ctx.senderId ? { senderId: ctx.senderId } : {}),
-        });
-        const prependContext = module.buildStandingIntentContext(intents);
-        return prependContext ? { prependContext } : undefined;
-      } catch (error) {
-        api.logger.warn?.(
-          `memory-core: standing intent matching failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return undefined;
-      }
-    });
   },
 });

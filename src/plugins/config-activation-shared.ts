@@ -4,7 +4,7 @@ import {
   type NormalizedPluginsConfig,
 } from "./config-normalization-shared.js";
 import { normalizePluginPolicyId } from "./plugin-policy-id.js";
-import { providesWorkspaceMemoryImports } from "./slots.js";
+import { providesWorkspaceMemoryFeatures } from "./slots.js";
 
 type PluginKindLike = string | readonly string[] | undefined;
 
@@ -129,8 +129,8 @@ export function resolvePluginActivationStateShared(params: {
   if (explicitReason) {
     return decision("explicit", { explicitlyEnabled: true, reason: explicitReason });
   }
-  if (providesWorkspaceMemoryImports(params.origin, params.id, params.config.slots.memory)) {
-    return decision("default", { reason: "workspace memory imports" });
+  if (providesWorkspaceMemoryFeatures(params.origin, params.id, params.config.slots.memory)) {
+    return decision("default", { reason: "workspace memory features" });
   }
   const autoEnabledReason =
     params.autoEnabledReason ||

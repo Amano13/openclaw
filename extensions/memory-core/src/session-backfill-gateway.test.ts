@@ -88,6 +88,7 @@ describe("session backfill gateway methods", () => {
       const method = `memory.sessionBackfill.${operation}`;
       const expectedScope = operation === "preview" ? "operator.read" : "operator.admin";
       expect(methods.get(method)?.scope).toBe(expectedScope);
+      expect(methods.get(`${method}.markdown`)?.scope).toBe(expectedScope);
       expect(methods.get(`${method}.markdown.owner`)?.scope).toBe("operator.admin");
     }
   });

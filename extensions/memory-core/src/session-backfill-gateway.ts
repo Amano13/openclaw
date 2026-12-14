@@ -150,9 +150,10 @@ export function registerSessionBackfillGatewayMethods(api: OpenClawPluginApi): v
   for (const operation of ["preview", "apply", "rollback"] as const) {
     const apply = operation === "apply";
     const rollback = operation === "rollback";
-    for (const ownerBound of [false, true]) {
+    for (const suffix of ["", ".markdown", ".markdown.owner"]) {
+      const ownerBound = suffix === ".markdown.owner";
       api.registerGatewayMethod(
-        `memory.sessionBackfill.${operation}${ownerBound ? ".markdown.owner" : ""}`,
+        `memory.sessionBackfill.${operation}${suffix}`,
         async (invocation: GatewayRequestHandlerOptions) => {
           const { params, respond } = invocation;
           let request: ReturnType<typeof readGatewayParams>;

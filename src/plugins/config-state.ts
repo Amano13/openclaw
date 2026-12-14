@@ -15,7 +15,7 @@ import type { InstalledPluginIndexRecord } from "./installed-plugin-index-types.
 import { resolvePluginRegistrationConfigKey } from "./loader-registration-config.js";
 import type { PluginOrigin } from "./plugin-origin.types.js";
 import { normalizePluginPolicyId } from "./plugin-policy-id.js";
-import { defaultSlotIdForKey, providesWorkspaceMemoryImports } from "./slots.js";
+import { defaultSlotIdForKey, providesWorkspaceMemoryFeatures } from "./slots.js";
 
 export type PluginActivationState = PluginActivationStateLike;
 
@@ -417,7 +417,7 @@ export function resolveMemorySlotDecision(params: {
   if (
     !params.asBackend &&
     params.origin &&
-    providesWorkspaceMemoryImports(params.origin, params.id, params.slot)
+    providesWorkspaceMemoryFeatures(params.origin, params.id, params.slot)
   ) {
     return { enabled: true };
   }

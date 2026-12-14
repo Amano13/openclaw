@@ -50,7 +50,7 @@ export function defaultSlotIdForKey(slotKey: PluginSlotKey): string {
   return DEFAULT_SLOT_BY_KEY[slotKey];
 }
 
-export function providesWorkspaceMemoryImports(
+export function providesWorkspaceMemoryFeatures(
   origin: string,
   id: string,
   memorySlot: string | null | undefined,

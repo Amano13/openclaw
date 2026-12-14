@@ -54,7 +54,7 @@ import type {
   PluginRegistryParams,
 } from "./registry-types.js";
 import { validateJsonSchemaValue } from "./schema-validator.js";
-import { providesWorkspaceMemoryImports } from "./slots.js";
+import { providesWorkspaceMemoryFeatures } from "./slots.js";
 import type { PluginSubagentProfile, RegisteredSubagentProfile } from "./subagent-profile.types.js";
 import type { OpenClawPluginApi, PluginRegistrationMode } from "./types.js";
 
@@ -131,6 +131,13 @@ export function createPluginRegistry(registryOptions: PluginRegistryParams) {
     registrationRecordSnapshots.set(record, clonePluginRecord(record));
     const registrationMode = params.registrationMode ?? "full";
     const registrationCapabilities = resolvePluginRegistrationCapabilities(registrationMode);
+    const workspaceMemoryBackend =
+      registrationCapabilities.memoryBackend &&
+      providesWorkspaceMemoryFeatures(
+        record.origin,
+        record.id,
+        normalizePluginsConfig(params.config.plugins).slots.memory,
+      );
     const registerSubagentProfile = (input: PluginSubagentProfile): void => {
       const fail = (message: string): never => {
         throw new Error(`Subagent profile: ${message}`);
@@ -315,20 +322,6 @@ export function createPluginRegistry(registryOptions: PluginRegistryParams) {
               onConversationBindingResolved: bound.registerConversationBindingResolvedHandler,
               registerContextEngine: (id, factory) =>
                 bound.registerContextEngine(id, factory, registrationMode),
-              registerTool: (tool, options) => {
-                if (options?.promptGuidance && !resolvePromptInjectionAllowed(params.hookPolicy)) {
-                  pushDiagnostic({
-                    level: "warn",
-                    pluginId: record.id,
-                    source: record.source,
-                    message: `tool promptGuidance blocked by plugins.entries.${record.id}.hooks.allowPromptModification=false`,
-                  });
-                  const { promptGuidance: _blocked, ...rest } = options;
-                  bound.registerTool(tool, rest);
-                  return;
-                }
-                bound.registerTool(tool, options);
-              },
               registerAgentToolResultMiddleware: (handler, options) => {
                 bound.registerAgentToolResultMiddleware(handler, options, params.hookPolicy);
               },
@@ -518,8 +511,6 @@ export function createPluginRegistry(registryOptions: PluginRegistryParams) {
                   request,
                 });
               },
-              on: (hookName, handler, opts) =>
-                registrars.registerTypedHook(record, hookName, handler, opts, params.hookPolicy),
             }
           : {}),
         ...(registrationCapabilities.setupRuntimeHandlers
@@ -529,14 +520,31 @@ export function createPluginRegistry(registryOptions: PluginRegistryParams) {
               registerSessionCatalog: bound.registerSessionCatalog,
             }
           : {}),
+        ...(registrationCapabilities.capabilityHandlers || workspaceMemoryBackend
+          ? {
+              registerService: bound.registerService,
+              registerTool: (tool, options) => {
+                if (options?.promptGuidance && !resolvePromptInjectionAllowed(params.hookPolicy)) {
+                  pushDiagnostic({
+                    level: "warn",
+                    pluginId: record.id,
+                    source: record.source,
+                    message: `tool promptGuidance blocked by plugins.entries.${record.id}.hooks.allowPromptModification=false`,
+                  });
+                  const { promptGuidance: _blocked, ...rest } = options;
+                  bound.registerTool(tool, rest);
+                  return;
+                }
+                bound.registerTool(tool, options);
+              },
+              on: (hookName, handler, opts) =>
+                registrars.registerTypedHook(record, hookName, handler, opts, params.hookPolicy),
+            }
+          : {}),
         ...(registrationCapabilities.memoryBackend
           ? {
               registerMemoryCapability: bound.registerMemoryCapability,
-              ...(providesWorkspaceMemoryImports(
-                record.origin,
-                record.id,
-                normalizePluginsConfig(params.config.plugins).slots.memory,
-              )
+              ...(workspaceMemoryBackend
                 ? {
                     registerGatewayMethod: bound.registerGatewayMethod,
                     registerCli: bound.registerCli,

@@ -321,7 +321,7 @@ describe("MemoryImportPage", () => {
       type: "hello-ok",
       protocol: 1,
       auth: { role: "operator", scopes: ["operator.read", "operator.write"] },
-      features: { methods: ["migrations.memory.plan", "memory.sessionBackfill.preview"] },
+      features: { methods: ["migrations.memory.plan", "memory.sessionBackfill.preview.markdown"] },
     } as ApplicationGatewaySnapshot["hello"];
     const page = await mountPage(context);
 
@@ -332,11 +332,21 @@ describe("MemoryImportPage", () => {
   });
 
   it.each([
+    {
+      catalog: "legacy staging only",
+      methods: [
+        "migrations.memory.plan",
+        "memory.sessionBackfill.preview",
+        "memory.sessionBackfill.apply",
+        "memory.sessionBackfill.rollback",
+      ],
+      showNotice: true,
+    },
     { catalog: "explicitly absent", methods: ["migrations.memory.plan"], showNotice: true },
     { catalog: "unknown", methods: undefined, showNotice: false },
     {
       catalog: "advertised",
-      methods: ["migrations.memory.plan", "memory.sessionBackfill.preview"],
+      methods: ["migrations.memory.plan", "memory.sessionBackfill.preview.markdown"],
       showNotice: false,
     },
   ])("renders past-session import when Preview is $catalog", async ({ methods, showNotice }) => {
@@ -494,7 +504,7 @@ describe("MemoryImportPage", () => {
     });
     const request = createRequest({
       "migrations.memory.plan": (params) => ({ ...plan, agentId: params.agentId ?? "research" }),
-      "memory.sessionBackfill.preview": () => ({
+      "memory.sessionBackfill.preview.markdown": () => ({
         days: 1,
         candidates: 1,
         staged: 0,
@@ -582,7 +592,7 @@ describe("MemoryImportPage", () => {
       });
       const context = createContext(request);
       context.gateway.snapshot.selfUser = { id: "first", name: "First" };
-      const hello = gatewayHelloForMethods(["memory.sessionBackfill.preview"]);
+      const hello = gatewayHelloForMethods(["memory.sessionBackfill.preview.markdown"]);
       context.gateway.snapshot.hello = {
         ...hello,
         auth: { ...hello.auth, recoveryScope: "first" },
@@ -724,7 +734,7 @@ describe("MemoryImportPage", () => {
       const request = createRequest({
         "migrations.memory.plan": (params) => createPlan(params.agentId),
         "migrations.memory.apply": () => pending.promise,
-        "memory.sessionBackfill.apply": () => pending.promise,
+        "memory.sessionBackfill.apply.markdown": () => pending.promise,
       });
       const context = createContext(request);
       context.agents.state.agentsList = agentRoster("research", "writer");
@@ -771,7 +781,7 @@ describe("MemoryImportPage", () => {
   ])("previews past-session candidates from $from to $to", async ({ from, to }) => {
     const request = createRequest({
       "migrations.memory.plan": () => createPlan(),
-      "memory.sessionBackfill.preview": () => ({
+      "memory.sessionBackfill.preview.markdown": () => ({
         days: 1,
         candidates: 2,
         staged: 0,
@@ -795,7 +805,7 @@ describe("MemoryImportPage", () => {
     expect(page.textContent).toContain("preview shows the first bounded batch");
     expect(page.textContent).toContain("Candidates: 2 · Days: 1");
     expect(request.mock.calls.at(-1)).toEqual([
-      "memory.sessionBackfill.preview",
+      "memory.sessionBackfill.preview.markdown",
       { agentId: "research", ...(from ? { from } : {}), ...(to ? { to } : {}), limitDays: 14 },
     ]);
   });
@@ -804,7 +814,7 @@ describe("MemoryImportPage", () => {
     let applyCalls = 0;
     const request = createRequest({
       "migrations.memory.plan": () => createPlan(),
-      "memory.sessionBackfill.apply": () => {
+      "memory.sessionBackfill.apply.markdown": () => {
         applyCalls += 1;
         if (applyCalls === 1) {
           return {
@@ -933,7 +943,7 @@ describe("MemoryImportPage", () => {
       const notice = vi.spyOn(toast, "showToast").mockReturnValue(true);
       const rejection = new GatewayProtocolRequestError({ code, message: "Synthetic write error" });
       retainGatewayResponsePayload(rejection, undefined);
-      const method = "memory.sessionBackfill." + operation;
+      const method = `memory.sessionBackfill.${operation}.markdown`;
       let calls = 0;
       const request = createRequest({
         "migrations.memory.plan": () => createPlan(),
@@ -988,7 +998,7 @@ describe("MemoryImportPage", () => {
       const notice = vi.spyOn(toast, "showToast").mockReturnValue(true);
       const request = createRequest({
         "migrations.memory.plan": () => createPlan(),
-        "memory.sessionBackfill.apply": () => ({
+        "memory.sessionBackfill.apply.markdown": () => ({
           days: candidates,
           candidates,
           staged: candidates,
@@ -1009,7 +1019,7 @@ describe("MemoryImportPage", () => {
       );
       await waitForButton(page, "backfill-apply", false);
       expect(
-        request.mock.calls.filter(([method]) => method === "memory.sessionBackfill.apply"),
+        request.mock.calls.filter(([method]) => method === "memory.sessionBackfill.apply.markdown"),
       ).toHaveLength(1);
       expect(page.querySelector("[role='alert']")).toBeNull();
       const progress = page.querySelector(".memory-import__backfill-progress");
