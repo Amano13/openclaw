@@ -18,7 +18,7 @@ import { closeOpenClawAgentDatabasesAsync } from "openclaw/plugin-sdk/sqlite-run
 import { awaitGateBeforeSettlement } from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMemorySessionBackfillCli } from "./cli-session-backfill.js";
-import { writeSessionIngestionState } from "./dreaming-ingestion-state.js";
+import * as ingestionState from "./dreaming-ingestion-state.js";
 import {
   clearMemoryCoreWorkspaceNamespace,
   readMemoryCoreWorkspaceEntries,
@@ -280,7 +280,7 @@ describe("runSessionBackfill", () => {
       2,
       snippet,
     );
-    await writeSessionIngestionState(workspaceDir, {
+    await ingestionState.writeSessionIngestionState(workspaceDir, {
       version: 3,
       files: {},
       seenMessages: { [scope]: [hash] },
@@ -320,7 +320,7 @@ describe("runSessionBackfill", () => {
       for (const cursor of Object.values(state.files)) {
         delete cursor.markdown;
       }
-      await writeSessionIngestionState(workspaceDir, state);
+      await ingestionState.writeSessionIngestionState(workspaceDir, state);
       const store = { workspaceDir, namespace: SESSION_BACKFILL_REWIND_NAMESPACE };
       if (source === "nightly") {
         await clearMemoryCoreWorkspaceNamespace(store);
@@ -528,16 +528,18 @@ describe("runSessionBackfill", () => {
         await fs.writeFile(first, original);
       }
       await runBackfill(workspaceDir, { apply: true });
-      if (original === null) {
-        await fs.unlink(first);
-      } else {
-        await fs.writeFile(first, original);
-      }
-      const kept = (await fs.readFile(corrected, "utf8"))
-        .replace(/^[^\n]+\n\n/u, "")
-        .replace("Tuesday", "Thursday");
+      const edited = (await fs.readFile(corrected, "utf8")).replace("Tuesday", "Thursday");
+      await fs.writeFile(corrected, edited);
+      using checkpoint = vi
+        .spyOn(ingestionState, "writeSessionIngestionState")
+        .mockRejectedValueOnce(new Error("Interrupted after publication"));
+      await expect(runBackfill(workspaceDir, { rollback: true })).rejects.toThrow(
+        "Interrupted after publication",
+      );
+      const kept = await fs.readFile(corrected, "utf8");
       expect(kept).toContain("Meet on Thursday.");
-      await fs.writeFile(corrected, kept);
+      expect(kept).not.toContain("Restore another removed entry.");
+      expect(checkpoint).toHaveBeenCalledOnce();
       expect(
         (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
       ).toBe(0);
@@ -583,15 +585,16 @@ describe("runSessionBackfill", () => {
       ownerMessage("Keep the unindented continuation."),
       ownerMessage("Keep the fenced example."),
       ownerMessage("Keep the inline correction."),
+      ownerMessage("Original without marker."),
       ownerMessage("Remove this imported excerpt."),
     ]);
     const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
     await fs.mkdir(path.dirname(file), { recursive: true });
     const authored = "My handwritten note.\r\nNo final newline";
     await fs.writeFile(file, authored);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(7);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(8);
     expect(await fs.readFile(file, "utf8")).toBe(authored);
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(7);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(8);
     const output = await fs.readFile(file, "utf8");
     expect(output).toContain("Remove this imported excerpt.");
     expect(output.endsWith("\n\n" + authored)).toBe(true);
@@ -603,6 +606,7 @@ describe("runSessionBackfill", () => {
       file,
       output
         .replace("Meet on Tuesday.", "Meet on Thursday.")
+        .replace(/^.*Original without marker\..*$/mu, "- Corrected without marker.")
         .replace(/^.*Keep the inline correction\..*$/mu, "$& Extra clarification.")
         .replace(/^.*Keep the fenced example\..*$/mu, "```md\n$&\n```")
         .replace(/Remove this imported excerpt\.[^\n]*/u, "$&\n<div>Keep this note.</div>")
@@ -618,6 +622,7 @@ describe("runSessionBackfill", () => {
     const kept = await fs.readFile(file, "utf8");
     expect(kept).toContain("Meet on Thursday.");
     expect(kept).toContain("Extra clarification.");
+    expect(kept).toContain("Corrected without marker.");
     expect(kept).not.toContain("Remove the first imported excerpt.");
     expect(kept).toMatch(/```md\n[^\n]*Keep the fenced example\.[^\n]*\n```/u);
     expect(kept).toContain("Keep the unindented continuation.");
@@ -640,6 +645,7 @@ describe("runSessionBackfill", () => {
     const reapplied = await fs.readFile(file, "utf8");
     expect(reapplied.endsWith(kept)).toBe(true);
     expect(reapplied).not.toContain("Meet on Tuesday.");
+    expect(reapplied).not.toContain("Original without marker.");
     expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,

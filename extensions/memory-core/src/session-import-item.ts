@@ -7,6 +7,7 @@ const IMPORT_START = /^\s*(?:[-*+]|\d+[.)])\s+\[([^/\s]+)\/sessions\/([^\]]+)#L\
 const markdown = new MarkdownIt("commonmark").disable("inline");
 
 type ImportItem = {
+  hash: string;
   agentId: string;
   sessionId: string;
   edited: boolean;
@@ -73,6 +74,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
       }
       const separator = end + 1 < lines.length && /^\r?$/u.test(lines[end]!);
       items.set(start, {
+        hash: marker[3]!,
         agentId: marker[1]!,
         sessionId: marker[2]!,
         edited,

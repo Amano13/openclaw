@@ -49,6 +49,7 @@ type SessionBackfillRewindBatch = {
   candidates: SessionBackfillRewindCandidate[];
   applied?: true;
   createdDay?: string;
+  rollback?: { afterHash: string; hashes: string[] };
 };
 
 type SessionBackfillBaseline = {
@@ -478,34 +479,36 @@ export async function rewindSessionBackfillIngestionState(params: {
   agentId: string;
 }): Promise<number> {
   const entries = await readRewindEntries(params.workspaceDir);
-  const batchEntries = entries.filter(
-    (entry) => isSessionBackfillRewindBatch(entry.value) && entry.value.agentId === params.agentId,
+  const batchEntries = entries.flatMap(({ key, value }) =>
+    isSessionBackfillRewindBatch(value) && value.agentId === params.agentId ? [{ key, value }] : [],
   );
-  const candidates = batchEntries.flatMap((entry) =>
-    isSessionBackfillRewindBatch(entry.value)
-      ? entry.value.candidates.filter(isSessionBackfillRewindCandidate)
-      : [],
-  );
-  if (!candidates.length) {
-    return 0;
-  }
-  const createdDays = new Set(
-    batchEntries.flatMap(({ value }) =>
-      isSessionBackfillRewindBatch(value) && value.createdDay ? [value.createdDay] : [],
-    ),
-  );
+  const batchesByDay = new Map<string, Set<(typeof batchEntries)[number]>>();
   const outputs = new Set<string>();
-  const rewindHashes = new Set<string>();
-  for (const candidate of candidates) {
-    if (typeof candidate.output === "string") {
-      outputs.add(candidate.output);
-      rewindHashes.add(candidate.hash);
+  for (const entry of batchEntries) {
+    for (const candidate of entry.value.candidates) {
+      if (isSessionBackfillRewindCandidate(candidate) && typeof candidate.output === "string") {
+        outputs.add(candidate.output);
+        getOrCreate(batchesByDay, candidate.output.slice(0, 10), () => new Set()).add(entry);
+      }
     }
   }
+  const rewindHashes = new Set<string>();
+  const retainedHashes = new Set<string>();
+  const store = { namespace: SESSION_BACKFILL_REWIND_NAMESPACE, workspaceDir: params.workspaceDir };
   let removed = 0;
-  for (const day of new Set([...outputs].map((output) => output.slice(0, 10)))) {
+  for (const [day, batches] of batchesByDay) {
     const { filePath } = await excerptPath(params.workspaceDir, params.agentId, day);
     const previous = await readMemoryContent(filePath, params.workspaceDir);
+    const previousHash = hashMemoryContent(previous);
+    let created = false;
+    for (const { value } of batches) {
+      created ||= value.createdDay === day;
+      if (value.rollback?.afterHash === previousHash) {
+        for (const hash of value.rollback.hashes) {
+          rewindHashes.add(hash);
+        }
+      }
+    }
     const lines = previous.split("\n");
     const imports = indexSessionImportItems(previous, lines);
     const retained: string[] = [];
@@ -514,6 +517,7 @@ export async function rewindSessionBackfillIngestionState(params: {
       const item = imports.get(index);
       if (item && !item.edited && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0))) {
         removed++;
+        rewindHashes.add(item.hash);
         index += item.lineCount - 1;
       } else {
         retained.push(line);
@@ -521,16 +525,27 @@ export async function rewindSessionBackfillIngestionState(params: {
     }
     const next = retained.join("\n");
     for (const hash of retainedSessionImportHashes(next, params.agentId)) {
-      rewindHashes.delete(hash);
+      retainedHashes.add(hash);
     }
     if (previous !== next) {
-      await commitExcerpts(
-        params.workspaceDir,
-        filePath,
-        previous,
-        !next && createdDays.has(day) ? null : next,
-      );
+      const afterHash = hashMemoryContent(next);
+      for (const { key, value } of batches) {
+        const hashes = value.candidates
+          .filter((item) => isSessionBackfillRewindCandidate(item) && rewindHashes.has(item.hash))
+          .map((item) => item.hash);
+        if (hashes.length) {
+          await writeMemoryCoreWorkspaceEntry<SessionBackfillRewindBatch>({
+            ...store,
+            key,
+            value: { ...value, rollback: { afterHash, hashes } },
+          });
+        }
+      }
+      await commitExcerpts(params.workspaceDir, filePath, previous, !next && created ? null : next);
     }
+  }
+  for (const hash of retainedHashes) {
+    rewindHashes.delete(hash);
   }
   if (!rewindHashes.size) {
     return removed;
@@ -538,8 +553,8 @@ export async function rewindSessionBackfillIngestionState(params: {
   const state = await readSessionIngestionState(params.workspaceDir);
   const removedHashesByScope = new Map<string, Set<string>>();
   const rewindLineByStateKey = new Map<string, number>();
-  for (const candidate of candidates) {
-    if (!rewindHashes.has(candidate.hash)) {
+  for (const candidate of batchEntries.flatMap(({ value }) => value.candidates)) {
+    if (!isSessionBackfillRewindCandidate(candidate) || !rewindHashes.has(candidate.hash)) {
       continue;
     }
     const hashes = removedHashesByScope.get(candidate.scope) ?? new Set<string>();
@@ -575,25 +590,22 @@ export async function rewindSessionBackfillIngestionState(params: {
   }
   await writeSessionIngestionState(params.workspaceDir, { ...state, files, seenMessages });
   for (const { key, value } of batchEntries) {
-    if (!isSessionBackfillRewindBatch(value)) {
-      continue;
-    }
     const retained = value.candidates.filter(
       (candidate) =>
         !isSessionBackfillRewindCandidate(candidate) || !rewindHashes.has(candidate.hash),
     );
-    if (retained.length === value.candidates.length) {
+    if (!value.rollback && retained.length === value.candidates.length) {
       continue;
     }
-    const entry = {
-      namespace: SESSION_BACKFILL_REWIND_NAMESPACE,
-      workspaceDir: params.workspaceDir,
-      key,
-    };
     if (retained.length) {
-      await writeMemoryCoreWorkspaceEntry({ ...entry, value: { ...value, candidates: retained } });
+      const { rollback: _settled, ...batch } = value;
+      await writeMemoryCoreWorkspaceEntry({
+        ...store,
+        key,
+        value: { ...batch, candidates: retained },
+      });
     } else {
-      await deleteMemoryCoreWorkspaceEntry(entry);
+      await deleteMemoryCoreWorkspaceEntry({ ...store, key });
     }
   }
   return removed;
