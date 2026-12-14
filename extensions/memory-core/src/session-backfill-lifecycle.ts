@@ -18,7 +18,11 @@ import {
   listWorkspaceDirectory,
   readWorkspaceText,
 } from "./memory-workspace-files.js";
-import { indexSessionImportItems, sessionImportBoundary } from "./session-import-item.js";
+import {
+  indexSessionImportItems,
+  retainedSessionImportHashes,
+  sessionImportBoundary,
+} from "./session-import-item.js";
 import {
   renderSessionCorpusLine,
   releasedSessionMessageHash,
@@ -490,23 +494,17 @@ export async function rewindSessionBackfillIngestionState(params: {
       isSessionBackfillRewindBatch(value) && value.createdDay ? [value.createdDay] : [],
     ),
   );
-  const outputs = new Set(
-    candidates.flatMap((item) => (typeof item.output === "string" ? [item.output] : [])),
-  );
+  const outputs = new Set<string>();
   const rewindHashes = new Set<string>();
-  const retainedHashes = new Set<string>();
+  for (const candidate of candidates) {
+    if (typeof candidate.output === "string") {
+      outputs.add(candidate.output);
+      rewindHashes.add(candidate.hash);
+    }
+  }
   let removed = 0;
-  for (const [day, dayCandidates] of Map.groupBy(candidates, (item) => item.output?.slice(0, 10))) {
-    if (!day) {
-      continue;
-    }
-    const { filePath, exists } = await excerptPath(params.workspaceDir, params.agentId, day);
-    if (!exists) {
-      for (const candidate of dayCandidates) {
-        rewindHashes.add(candidate.hash);
-      }
-      continue;
-    }
+  for (const day of new Set([...outputs].map((output) => output.slice(0, 10)))) {
+    const { filePath } = await excerptPath(params.workspaceDir, params.agentId, day);
     const previous = await readMemoryContent(filePath, params.workspaceDir);
     const lines = previous.split("\n");
     const imports = indexSessionImportItems(previous, lines);
@@ -516,16 +514,15 @@ export async function rewindSessionBackfillIngestionState(params: {
       const item = imports.get(index);
       if (item && !item.edited && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0))) {
         removed++;
-        rewindHashes.add(item.hash);
         index += item.lineCount - 1;
       } else {
-        if (item?.agentId === params.agentId) {
-          retainedHashes.add(item.hash);
-        }
         retained.push(line);
       }
     }
     const next = retained.join("\n");
+    for (const hash of retainedSessionImportHashes(next, params.agentId)) {
+      rewindHashes.delete(hash);
+    }
     if (previous !== next) {
       await commitExcerpts(
         params.workspaceDir,
@@ -534,9 +531,6 @@ export async function rewindSessionBackfillIngestionState(params: {
         !next && createdDays.has(day) ? null : next,
       );
     }
-  }
-  for (const hash of retainedHashes) {
-    rewindHashes.delete(hash);
   }
   if (!rewindHashes.size) {
     return removed;

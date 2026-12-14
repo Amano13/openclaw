@@ -1,18 +1,25 @@
 import MarkdownIt from "markdown-it";
 import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 
-const IMPORT_MARKER =
-  /(?:^|\s)<!-- openclaw:session-import:([^:\s]+):([^:\s]+):([\w-]{43}) -->\s*$/u;
+const IMPORT_IDENTITY = /<!-- openclaw:session-import:([^:\s]+):([^:\s]+):([\w-]{43}) -->/gu;
+const IMPORT_MARKER = new RegExp(`(?:^|\\s)${IMPORT_IDENTITY.source}\\s*$`, "u");
 const IMPORT_START = /^\s*(?:[-*+]|\d+[.)])\s+\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
 const markdown = new MarkdownIt("commonmark").disable("inline");
 
 type ImportItem = {
-  hash: string;
   agentId: string;
   sessionId: string;
   edited: boolean;
   lineCount: number;
 };
+
+export function* retainedSessionImportHashes(content: string, agentId: string) {
+  for (const match of content.matchAll(IMPORT_IDENTITY)) {
+    if (match[1] === agentId) {
+      yield match[3]!;
+    }
+  }
+}
 
 export function sessionImportBoundary(hash: string) {
   return `<!-- openclaw:session-import-end:${hash} -->`;
@@ -66,7 +73,6 @@ export function indexSessionImportItems(content: string, lines: readonly string[
       }
       const separator = end + 1 < lines.length && /^\r?$/u.test(lines[end]!);
       items.set(start, {
-        hash: marker[3]!,
         agentId: marker[1]!,
         sessionId: marker[2]!,
         edited,
