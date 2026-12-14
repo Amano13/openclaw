@@ -481,6 +481,12 @@ describe("createCliJsonlStreamingParser events", () => {
         total: 1,
       },
       errorText: "Invalid stream payload",
+      errorRecord: {
+        type: "error",
+        timestamp: "2026-06-16T19:36:48.000Z",
+        severity: "error",
+        message: "Invalid stream payload",
+      },
     });
   });
 

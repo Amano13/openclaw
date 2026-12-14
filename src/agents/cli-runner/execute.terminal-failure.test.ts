@@ -32,6 +32,12 @@ it.each([
     errorText: "429 Too Many Requests",
     limited: true,
   },
+  {
+    mode: "structured output" as const,
+    errorText: "Request failed",
+    status: 429,
+    limited: true,
+  },
 ])(
   "only activates a manual backup for a rate limit on $mode: $errorText",
   async ({ mode, errorText, limited, ...reset }) => {
@@ -54,6 +60,7 @@ it.each([
             : JSON.stringify({
                 type: "result",
                 is_error: true,
+                ...("status" in reset ? { status: reset.status } : {}),
                 errors: [mode === "mixed output" ? "Request failed" : errorText],
               }) + "\n",
       }),

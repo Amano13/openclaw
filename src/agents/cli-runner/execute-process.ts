@@ -147,7 +147,12 @@ export async function executeCliProcess(params: {
     const terminalFailure = output.terminalFailure?.reason;
     const classified = terminalFailure
       ? null
-      : coerceToFailoverError(output.errorText, failoverContext);
+      : coerceToFailoverError(
+          output.errorRecord
+            ? { ...output.errorRecord, message: output.errorText }
+            : output.errorText,
+          failoverContext,
+        );
     const reason = terminalFailure
       ? terminalFailure === "synthetic_no_response"
         ? "format"

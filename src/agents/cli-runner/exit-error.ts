@@ -134,19 +134,15 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
     return resumeAtError;
   }
   const genericSummary = structuredError !== null && /^request failed[.!]?$/i.test(structuredError);
-  const structuredEvidence =
-    genericSummary && structured
-      ? coerceToFailoverError({ ...structured.record, message: undefined }, params.context)
-      : null;
+  const structuredEvidence = structured
+    ? coerceToFailoverError({ ...structured.record, message: undefined }, params.context)
+    : null;
+  const diagnostics = decoded
+    .filter((candidate) => !candidate.error)
+    .map((candidate) => candidate.raw);
   const classified =
     structuredEvidence ??
-    (genericSummary
-      ? [
-          ...decoded.filter((candidate) => !candidate.error).map((candidate) => candidate.raw),
-          structuredError,
-        ]
-      : [structuredError, ...candidates]
-    )
+    (genericSummary ? [...diagnostics, structuredError] : [structuredError, ...diagnostics])
       .flatMap((candidate) => (candidate ? [coerceToFailoverError(candidate, params.context)] : []))
       .find((error) => error !== null);
   const message = structuredError || classified?.message || candidates[0] || "CLI failed.";

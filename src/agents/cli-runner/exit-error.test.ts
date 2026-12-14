@@ -15,6 +15,13 @@ const CHECKPOINT_UUID = "11111111-2222-3333-4444-555555555555";
 it.each([
   { message: "Request failed", metadata: {}, stderr: "", reason: "timeout" },
   {
+    message: "Could not initialize CLI",
+    metadata: { status: 401 },
+    stderr: "429 Too Many Requests",
+    reason: "auth",
+  },
+  { message: "Could not initialize CLI", metadata: {}, stderr: "", reason: "unknown" },
+  {
     message: "Request failed",
     metadata: { status: 401 },
     stderr: "429 Too Many Requests",

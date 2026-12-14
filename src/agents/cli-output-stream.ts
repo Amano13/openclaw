@@ -380,11 +380,13 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
       sawToolUseSinceText ||= parsed.type === "tool_use";
     }
     if (geminiErrorText) {
+      const errorText = preferGeminiCliStreamJsonError(output?.errorText, geminiErrorText);
       output = {
         text: "",
         sessionId,
         usage,
-        errorText: preferGeminiCliStreamJsonError(output?.errorText, geminiErrorText),
+        errorText,
+        errorRecord: errorText === output?.errorText ? output.errorRecord : parsed,
       };
       return;
     }

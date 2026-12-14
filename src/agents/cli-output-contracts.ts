@@ -65,6 +65,7 @@ export type CliOutput = {
     compactionTokensAfter?: number;
   };
   errorText?: string;
+  errorRecord?: Record<string, unknown>;
   terminalFailure?: CliTerminalFailure;
   terminalInterruption?: CliTerminalInterruption;
   diagnostics?: {

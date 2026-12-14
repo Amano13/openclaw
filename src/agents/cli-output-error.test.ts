@@ -96,38 +96,47 @@ describe("parseCliJsonl errors", () => {
       expected: { text: "final output" },
     },
   ])("keeps $name", ({ frames, expected }) => {
-    expectOutput(parseGemini(...frames), expected);
+    expectOutput(parseGemini(...frames), {
+      ...expected,
+      ...("errorText" in expected ? { errorRecord: frames.at(-1) } : {}),
+    });
   });
 
   it("keeps an explicit Claude execution error that also reports a terminal reason", () => {
+    const errorRecord = resultFrame({
+      subtype: "error_during_execution",
+      is_error: true,
+      session_id: "claude-execution-error",
+      stop_reason: "error",
+      terminal_reason: "error_during_execution",
+      result: "",
+      errors: ["API Error: 529 Overloaded"],
+    });
     expectOutput(
       parseCliJsonl(
-        joinJsonlFrames(
-          claudeTextDelta("partial"),
-          resultFrame({
-            subtype: "error_during_execution",
-            is_error: true,
-            session_id: "claude-execution-error",
-            stop_reason: "error",
-            terminal_reason: "error_during_execution",
-            result: "",
-            errors: ["API Error: 529 Overloaded"],
-          }),
-        ),
+        joinJsonlFrames(claudeTextDelta("partial"), errorRecord),
         createClaudeBackend("claude"),
         "claude-cli",
       ),
       {
         sessionId: "claude-execution-error",
         errorText: "API Error: 529 Overloaded",
+        errorRecord,
       },
     );
   });
 
   it("extracts and classifies nested Claude API errors", () => {
     const { message, jsonl } = createClaudeApiErrorFixture();
+    const errorRecord: unknown = JSON.parse(jsonl.trim().split("\n").at(-1)!);
     expect(extractCliError(jsonl)?.message).toBe(message);
-    expectOutput(parseClaude(jsonl), { sessionId: "session-api-error", errorText: message });
+    expect(parseClaude(jsonl)).toEqual({
+      text: "",
+      usage: undefined,
+      sessionId: "session-api-error",
+      errorText: message,
+      errorRecord,
+    });
   });
 
   it.each([
@@ -216,6 +225,7 @@ describe("createCliJsonlStreamingParser errors", () => {
     ]);
     expectOutput(parser.getOutput(), {
       errorText: "Gemini stream failed",
+      errorRecord: resultFrame({ status: "error", error: { message: "Gemini stream failed" } }),
     });
   });
 

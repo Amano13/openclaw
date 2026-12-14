@@ -498,7 +498,7 @@ export function parseCliJson(
             : isRecord(parsed.error) && Boolean(readNestedErrorMessage(parsed.error)))));
     const errorText = shouldClassifyError ? collectExplicitCliErrorText(parsed) : "";
     if (errorText) {
-      return { text: "", sessionId, usage, errorText };
+      return { text: "", sessionId, usage, errorText, errorRecord: parsed };
     }
     const nextText =
       collectCliText(parsed.message) ||
@@ -575,7 +575,9 @@ export function parseClaudeCliJsonlResult(params: {
           },
         }
       : {}),
-    ...(errorText ? { errorText, ...(terminalFailure ? { terminalFailure } : {}) } : {}),
+    ...(errorText
+      ? { errorText, ...(terminalFailure ? { terminalFailure } : { errorRecord: params.parsed }) }
+      : {}),
   };
 }
 

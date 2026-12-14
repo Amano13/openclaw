@@ -188,7 +188,12 @@ describe("parseCliJson", () => {
       expected: jsonError("rate limit"),
     },
   ])("$name", ({ input, command, expected }) => {
-    expect(jsonRecord(input, command)).toEqual(expected);
+    expect(jsonRecord(input, command)).toEqual({
+      ...expected,
+      ...("errorText" in expected && !("terminalFailure" in expected)
+        ? { errorRecord: input }
+        : {}),
+    });
   });
 
   it("keeps earlier assistant text when a later terminal result is reply-less", () => {
