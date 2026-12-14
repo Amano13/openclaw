@@ -86,7 +86,7 @@ const enMemoryWikiPanel = {
 
 export const registerMemoryWikiPanelEnglish = Object.assign(
   () => {
-    en.memoryWikiPanel = enMemoryWikiPanel.memoryWikiPanel;
+    Object.assign(en, enMemoryWikiPanel);
   },
   { catalog: enMemoryWikiPanel },
 );
