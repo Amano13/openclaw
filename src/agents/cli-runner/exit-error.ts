@@ -29,7 +29,7 @@ export function createCliFailoverError(
   message: string,
   reason: FailoverError["reason"],
   context: Pick<FailoverError, "provider" | "model" | "sessionId" | "lane">,
-  options?: Pick<FailoverError, "cause" | "cliTimeout" | "code" | "timeout">,
+  options?: Pick<FailoverError, "cause" | "cliTimeout" | "code" | "rawError" | "timeout">,
 ): FailoverError {
   return new FailoverError(message, {
     reason,
@@ -143,5 +143,8 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
       : candidates.length === 0 && params.retryEmptyFailure
         ? "cli_unknown_empty_failure"
         : params.classifyErrorCode?.(message);
-  return createCliFailoverError(message, reason, params.context, { code });
+  return createCliFailoverError(message, reason, params.context, {
+    code,
+    rawError: classified?.rawError,
+  });
 }

@@ -960,22 +960,33 @@ describe("runWithModelFallback", () => {
     ]);
   });
 
-  it("does not switch a manual pick on a 429 inferred from a local CLI exit", async () => {
-    const failure = createCliExitFailoverError({
-      context: { provider: "openai", model: "picked" },
-      candidates: ["Failed to load rate limit configuration"],
-      retryEmptyFailure: false,
-    });
-    const run = recoverAfter(failure);
-    await expect(
-      runWithModelFallback({
+  it.each([false, true])(
+    "uses real rather than inferred CLI 429 evidence (provider: %s)",
+    async (providerLimited) => {
+      const failure = createCliExitFailoverError({
+        context: { provider: "openai", model: "picked" },
+        candidates: providerLimited
+          ? [
+              JSON.stringify({ type: "result", is_error: true, errors: ["CLI command failed"] }),
+              "429 Too Many Requests",
+            ]
+          : ["Failed to load rate limit configuration"],
+        retryEmptyFailure: false,
+      });
+      const run = recoverAfter(failure);
+      const result = runWithModelFallback({
         model: "picked",
         run,
         modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
-      }),
-    ).rejects.toMatchObject({ reason: "rate_limit", status: 429 });
-    expect(run).toHaveBeenCalledOnce();
-  });
+      });
+      if (providerLimited) {
+        await expect(result).resolves.toMatchObject({ model: "backup" });
+      } else {
+        await expect(result).rejects.toMatchObject({ reason: "rate_limit", status: 429 });
+        expect(run).toHaveBeenCalledOnce();
+      }
+    },
+  );
 
   it("does not prepare a dormant backup for a healthy manual selection", async () => {
     const prepared: string[] = [];
