@@ -14,7 +14,7 @@ import {
 import { resolvePluginConfigObject } from "openclaw/plugin-sdk/plugin-config-runtime";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeAgentId } from "openclaw/plugin-sdk/routing";
-import type { SessionBackfillResult } from "./session-backfill-contract.js";
+import { sessionBackfillCliJson, type SessionBackfillResult } from "./session-backfill-contract.js";
 import { normalizeSessionBackfillSelection } from "./session-backfill-selection.js";
 
 class InvalidSessionBackfillRequestError extends Error {}
@@ -207,13 +207,20 @@ export function registerSessionBackfillGatewayMethods(api: OpenClawPluginApi): v
               const execution = await runtime.executeSessionBackfillBatch(options);
               const { result, continuation } = execution;
               assertCurrent?.();
-              return cliResult
-                ? { execution, ownerId }
-                : rollback
-                  ? {
-                      removedStagedEntries: result.rollback?.removedStagedEntries ?? 0,
-                    }
-                  : gatewayResult(result, { includeCursor: apply, continuation });
+              if (cliResult) {
+                return {
+                  execution:
+                    suffix === ".owner"
+                      ? { ...execution, result: sessionBackfillCliJson(result) }
+                      : execution,
+                  ownerId,
+                };
+              }
+              return rollback
+                ? {
+                    removedStagedEntries: result.rollback?.removedStagedEntries ?? 0,
+                  }
+                : gatewayResult(result, { includeCursor: apply, continuation });
             };
             const payload = ownerId
               ? await runWithLocalStateMutationOwner(ownerId, invocation, run)

@@ -56,3 +56,13 @@ export type SessionBackfillExecution = {
   result: SessionBackfillResult;
   continuation: SessionBackfillContinuation;
 };
+
+export function sessionBackfillCliJson(result: SessionBackfillResult) {
+  return {
+    ...result,
+    rem: false,
+    writtenDiaryEntries: 0,
+    replacedDiaryEntries: 0,
+    ...(result.rollback ? { rollback: { ...result.rollback, removedDiaryEntries: 0 } } : {}),
+  };
+}

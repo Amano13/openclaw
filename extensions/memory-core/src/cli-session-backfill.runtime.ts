@@ -10,6 +10,7 @@ import { withMemoryCommand } from "./cli-runtime-common.js";
 import type { MemoryCoreRuntimeHost } from "./memory/runtime-host.js";
 import {
   assertSessionBackfillRollbackOptions,
+  sessionBackfillCliJson,
   type MemorySessionBackfillOptions,
 } from "./session-backfill-contract.js";
 import { runSessionBackfill } from "./session-backfill.js";
@@ -53,13 +54,7 @@ export function printSessionBackfillResult(
   opts: Pick<MemorySessionBackfillOptions, "json">,
 ) {
   if (opts.json) {
-    defaultRuntime.writeJson({
-      ...result,
-      rem: false,
-      writtenDiaryEntries: 0,
-      replacedDiaryEntries: 0,
-      ...(result.rollback ? { rollback: { ...result.rollback, removedDiaryEntries: 0 } } : {}),
-    });
+    defaultRuntime.writeJson(sessionBackfillCliJson(result));
     return;
   }
   if (result.rollback) {

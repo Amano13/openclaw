@@ -67,7 +67,7 @@ function runBackfill(
   return runSessionBackfill({ agentId: "main", workspaceDir, timezone: "UTC", ...options });
 }
 
-async function runGatewayApplyCli(workspaceDir: string, connectionSignal?: AbortSignal) {
+function gatewayBackfill(workspaceDir: string, connectionSignal?: AbortSignal) {
   const methods = new Map<string, (invocation: GatewayRequestHandlerOptions) => unknown>();
   const config = { agents: { entries: { main: {} }, defaults: { userTimezone: "UTC" } } };
   registerSessionBackfillGatewayMethods(
@@ -79,10 +79,8 @@ async function runGatewayApplyCli(workspaceDir: string, connectionSignal?: Abort
       registerGatewayMethod: (method, handler) => methods.set(method, handler),
     }),
   );
-  vi.mocked(runWithLocalStateOwner<unknown>).mockImplementation(async ({ method, params }) => {
+  return async (method: string, input: Record<string, unknown>) => {
     const respond = vi.fn<GatewayRequestHandlerOptions["respond"]>();
-    const input =
-      typeof params === "function" ? await params(new AbortController().signal) : params;
     await methods.get(method)!({
       req: { type: "req", id: "backfill", method },
       client: { connectionSignal } as GatewayRequestHandlerOptions["client"],
@@ -98,6 +96,15 @@ async function runGatewayApplyCli(workspaceDir: string, connectionSignal?: Abort
       throw new Error(error?.message);
     }
     return payload;
+  };
+}
+
+async function runGatewayApplyCli(workspaceDir: string, connectionSignal?: AbortSignal) {
+  const call = gatewayBackfill(workspaceDir, connectionSignal);
+  vi.mocked(runWithLocalStateOwner<unknown>).mockImplementation(async ({ method, params }) => {
+    const input =
+      typeof params === "function" ? await params(new AbortController().signal) : params;
+    return call(method, input);
   });
   using output = vi.spyOn(defaultRuntime, "writeJson").mockImplementation(() => {});
   await runMemorySessionBackfillCli({ agent: "main", apply: true, json: true });
@@ -395,6 +402,19 @@ describe("runSessionBackfill", () => {
 
     expect(january.days.map((day) => day.day)).toEqual(["2026-01-15"]);
     expect(february.days.map((day) => day.day)).toEqual(["2026-02-15"]);
+  });
+
+  it("keeps the released CLI preview JSON at the Gateway boundary", async () => {
+    const workspaceDir = await createIsolatedWorkspace("released-preview-");
+    await seedOwner("preview", "My weekly meeting is Thursday.");
+    const call = gatewayBackfill(workspaceDir);
+    expect(
+      await call("memory.sessionBackfill.preview.owner", { agentId: "main", cliResult: true }),
+    ).toMatchObject({
+      execution: {
+        result: { candidateCount: 1, rem: false, writtenDiaryEntries: 0, replacedDiaryEntries: 0 },
+      },
+    });
   });
 
   it.each(["offline", "Gateway CLI"])("drains two batches in one export via %s", async (route) => {
