@@ -218,38 +218,31 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
     sources,
     async apply() {
       if (files) {
-        if (sources.some((file) => file.corpus)) {
+        if (corpusPaths.size) {
           configureMemoryCoreState(context.openPluginStateKeyedStore);
           const { retainCorpusEvidence } = await import("./doctor-corpus-evidence.js");
-          await retainCorpusEvidence(workspaceDir, files, sources);
-        }
-        if (targets.length && claims.size) {
-          const { pruneMemoryEntryOrigins } = await import("../memory-entry-origins.js");
-          const { extractPromotionKeys } = await import("../short-term-promotion-memory-write.js");
-          const { listMemoryFiles } =
-            await import("openclaw/plugin-sdk/memory-core-host-engine-fs");
-          const retainedEntryKeys = new Set<string>();
-          for (const file of await listMemoryFiles(workspaceDir)) {
-            for (const key of extractPromotionKeys(
-              await files.readText(path.relative(workspaceDir, file)),
-            )) {
-              retainedEntryKeys.add(key);
-            }
-          }
-          for (const { agentId } of targets) {
-            const prune = (assertCurrent?: () => void) =>
-              pruneMemoryEntryOrigins({
-                assertCurrent,
-                workspaceDir,
-                agentIds: [agentId],
-                env,
-                entryKeys: claims,
-                retainedEntryKeys,
-              });
-            if (context.runAgentWorker) {
-              await context.runAgentWorker(agentId, prune);
-            } else {
-              await prune();
+          const retainedEntryKeys = await retainCorpusEvidence(
+            workspaceDir,
+            files.rootReal,
+            sources,
+          );
+          if (targets.length && claims.size) {
+            const { pruneMemoryEntryOrigins } = await import("../memory-entry-origins.js");
+            for (const { agentId } of targets) {
+              const prune = (assertCurrent?: () => void) =>
+                pruneMemoryEntryOrigins({
+                  assertCurrent,
+                  workspaceDir,
+                  agentIds: [agentId],
+                  env,
+                  entryKeys: claims,
+                  retainedEntryKeys,
+                });
+              if (context.runAgentWorker) {
+                await context.runAgentWorker(agentId, prune);
+              } else {
+                await prune();
+              }
             }
           }
         }

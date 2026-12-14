@@ -107,6 +107,13 @@ it("scrubs scoped machine artifacts once without touching other workspaces or ma
 
 it("keeps mixed files, links and unrelated events, retaining only live quotation evidence", async () => {
   const { workspaceDir } = fixture;
+  const note = path.join(workspaceDir, "memory/2026-01-01.md");
+  const backup = path.join(fixture.rootDir, "note-copy.md");
+  await fs.writeFile(note, "My ordinary note.\n");
+  await fs.link(note, backup);
+  const linkedState = filename("session-ingestion.json");
+  await fs.writeFile(linkedState, '{"version":1,"files":{}}');
+  await fs.link(linkedState, path.join(fixture.rootDir, "copied-state.json"));
   const other = filename("other.txt");
   await fs.writeFile(other, "My authored content");
   await fs.symlink(other, filename("phase-signals.json"));
@@ -175,6 +182,11 @@ it("keeps mixed files, links and unrelated events, retaining only live quotation
   );
   await migrate();
   expect(await checkpoints.lookup(checkpoint)).toBeUndefined();
+  expect((await fs.stat(linkedState)).nlink).toBe(2);
+  for (const file of [note, backup]) {
+    expect(await fs.readFile(file, "utf8")).toBe("My ordinary note.\n");
+    expect((await fs.stat(file)).nlink).toBe(2);
+  }
   expect(await fs.readFile(filename("events.jsonl"), "utf8")).toEqual(edited);
   expect(await fs.readFile(filename("phase-signals.json.migrated"), "utf8")).toContain("authored");
   expect(await events.lookup(`${prefix}:event:dream`)).toBeUndefined();

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { root } from "@openclaw/fs-safe/root";
 import { listMemoryFiles } from "openclaw/plugin-sdk/memory-core-host-engine-fs";
 import { sha256Hex } from "openclaw/plugin-sdk/node-crypto-runtime";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
@@ -8,11 +9,12 @@ import {
   writeMemoryCoreWorkspaceEntry,
 } from "../dreaming-state.js";
 import { SESSION_EVIDENCE_NAMESPACE, type SessionEvidence } from "../session-corpus-evidence.js";
-import { corpusLine, type RetiredFile, type WorkspaceRoot } from "./doctor-retired-memory-files.js";
+import { extractPromotionKeys } from "../short-term-promotion-memory-write.js";
+import { corpusLine, type RetiredFile } from "./doctor-retired-memory-files.js";
 
 export async function retainCorpusEvidence(
   workspaceDir: string,
-  files: WorkspaceRoot,
+  rootReal: string,
   sources: readonly RetiredFile[],
 ) {
   const legacy = new Set<string>();
@@ -67,6 +69,13 @@ export async function retainCorpusEvidence(
       }
     }
   }
+  const notes = await root(rootReal, {
+    mkdir: false,
+    hardlinks: "allow",
+    symlinks: "reject",
+    maxBytes: Infinity,
+  });
+  const retainedEntryKeys = new Set<string>();
   for (const file of await listMemoryFiles(
     workspaceDir,
     [path.join(workspaceDir, "DREAMS.md"), path.join(workspaceDir, "dreams.md")],
@@ -78,7 +87,11 @@ export async function retainCorpusEvidence(
     if (relative.startsWith(`memory${path.sep}.dreams${path.sep}`)) {
       continue;
     }
-    for (const line of (await files.readText(relative)).split(/\r?\n/u)) {
+    const content = await notes.readText(relative);
+    for (const key of extractPromotionKeys(content)) {
+      retainedEntryKeys.add(key);
+    }
+    for (const line of content.split(/\r?\n/u)) {
       if (line.includes("<!-- openclaw:session-import:")) {
         continue;
       }
@@ -109,4 +122,5 @@ export async function retainCorpusEvidence(
       });
     }
   }
+  return retainedEntryKeys;
 }
