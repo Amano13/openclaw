@@ -31,8 +31,12 @@ import { transformCliResultText } from "../cli-output-results.js";
 import { createCliJsonlStreamingParser } from "../cli-output-stream.js";
 import { formatCliOutputError, parseCliOutput } from "../cli-output.js";
 import { EMBEDDED_RUN_LANE_TIMEOUT_GRACE_MS } from "../embedded-agent-runner/run/lane-runtime.js";
-import { FailoverError, resolveFailoverStatus } from "../failover-error.js";
-import { classifyFailoverReason } from "../failover/classify.js";
+import {
+  coerceToFailoverError,
+  describeFailoverError,
+  FailoverError,
+  resolveFailoverStatus,
+} from "../failover-error.js";
 import { CLI_PARTIAL_OUTPUT_REJECTED_ERROR_CODE } from "../failover/error.js";
 import { applyPluginTextReplacements } from "../plugin-text-transforms.js";
 import { createCliContextPublisher } from "./context-usage.js";
@@ -141,25 +145,26 @@ export async function executeCliProcess(params: {
       sessionId: outputErrorContext.sessionId,
     });
     const terminalFailure = output.terminalFailure?.reason;
+    const classified = terminalFailure
+      ? null
+      : coerceToFailoverError(output.errorText, failoverContext);
     const reason = terminalFailure
       ? terminalFailure === "synthetic_no_response"
         ? "format"
         : "unknown"
-      : (classifyFailoverReason(message, { provider: outputErrorContext.provider }) ?? "unknown");
+      : (classified?.reason ?? "unknown");
     const code = terminalFailure
       ? `cli_${terminalFailure}`
       : reason === "context_overflow"
         ? "cli_context_overflow"
         : outputErrorContext.classifyErrorCode?.(output.errorText);
     return new FailoverError(message, {
-      reason,
-      provider: outputErrorContext.provider,
-      model: outputErrorContext.model,
-      sessionId: outputErrorContext.sessionId,
-      lane: outputErrorContext.lane,
+      ...failoverContext,
       status: resolveFailoverStatus(reason),
-      statusInferred: true,
-      code,
+      statusInferred: classified ? classified.statusInferred : true,
+      ...(classified ? describeFailoverError(classified) : undefined),
+      reason,
+      code: code ?? classified?.code,
       rawError: output.errorText,
     });
   };

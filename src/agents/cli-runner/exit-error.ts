@@ -5,6 +5,7 @@ import type { CliOutput } from "../cli-output-contracts.js";
 import { extractCliErrorMessage } from "../cli-output.js";
 import {
   coerceToFailoverError,
+  describeFailoverError,
   FailoverError,
   isFailoverError,
   resolveFailoverStatus,
@@ -29,7 +30,7 @@ export function createCliFailoverError(
   message: string,
   reason: FailoverError["reason"],
   context: Pick<FailoverError, "provider" | "model" | "sessionId" | "lane">,
-  options?: Pick<FailoverError, "cause" | "cliTimeout" | "code" | "rawError" | "timeout">,
+  options?: Pick<FailoverError, "cause" | "cliTimeout" | "code" | "timeout">,
 ): FailoverError {
   return new FailoverError(message, {
     reason,
@@ -143,8 +144,11 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
       : candidates.length === 0 && params.retryEmptyFailure
         ? "cli_unknown_empty_failure"
         : params.classifyErrorCode?.(message);
-  return createCliFailoverError(message, reason, params.context, {
-    code,
-    rawError: classified?.rawError,
+  return new FailoverError(message, {
+    statusInferred: classified ? classified.statusInferred : true,
+    ...(classified ? describeFailoverError(classified) : undefined),
+    ...params.context,
+    reason,
+    code: code ?? classified?.code,
   });
 }
