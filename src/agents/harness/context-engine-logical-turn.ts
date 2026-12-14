@@ -39,6 +39,7 @@ export type ContextEngineLogicalTurnLease = {
     host: ContextEngineHostSupport;
     operation: ContextEngineOperation;
     requiresDurableCommit: boolean;
+    preserveEngine?: boolean;
   }) => EffectiveContextEngineRef;
   degradeBeforeStart: (reason: string) => EffectiveContextEngineRef;
   begin: () => EffectiveContextEngineRef;
@@ -210,7 +211,7 @@ export async function createContextEngineLogicalTurnLease(params: {
       }
       const issue = resolveSelectionIssue(selection);
       if (issue) {
-        if (state === "started") {
+        if (state === "started" || selection.preserveEngine) {
           throw new ContextEngineHostMismatchError(
             `context-engine logical turn cannot change to incompatible ${selection.host.label}: ${issue}`,
           );

@@ -140,13 +140,12 @@ async function runWithModelFallbackInternal<T>(
     manifestPlugins: params.manifestPlugins,
   });
   const operatorModelPolicy = operatorAuthority?.modelPolicy;
-  let candidates = operatorModelPolicy
+  const allowedCandidates = operatorModelPolicy
     ? plannedCandidates.filter(operatorModelPolicy.allows)
     : plannedCandidates;
-  if (
-    operatorModelPolicy &&
-    (candidates.length === 0 || (rateLimitOnly && candidates[0]?.routeOrigin !== "requested"))
-  ) {
+  let candidates =
+    rateLimitOnly && allowedCandidates[0]?.routeOrigin !== "requested" ? [] : allowedCandidates;
+  if (operatorModelPolicy && candidates.length === 0) {
     assertOperatorModelAllowed(operatorAuthority, undefined);
   }
   const stickyFallback = rateLimitOnly

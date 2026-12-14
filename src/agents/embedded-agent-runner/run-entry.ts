@@ -313,17 +313,49 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
       const resolveCandidateRuntime = runOptions.forceFallbackRetry
         ? () => "openclaw"
         : resolveRuntimeOverride;
+      const resolveContextEngineHost = (
+        provider: string,
+        model: string,
+        agentHarnessRuntimeOverride: string | undefined,
+        route: ReturnType<typeof resolveCandidateRoute>,
+      ) => {
+        const backend =
+          route.kind === "cli"
+            ? resolveCliBackendConfig(route.backend, params.selection.cfg, {
+                agentId: params.identity.agentId,
+              })
+            : undefined;
+        return route.kind === "cli"
+          ? buildGenericCliContextEngineHostSupport({
+              backendId: backend?.id ?? route.backend,
+              ...(backend?.contextEngineHostCapabilities
+                ? { capabilities: backend.contextEngineHostCapabilities }
+                : {}),
+            })
+          : (() => {
+              const harness = selectAgentHarness({
+                ...harnessContext(provider, model),
+                agentHarnessRuntimeOverride,
+              });
+              return {
+                id: `agent-harness:${harness.id}`,
+                label: `agent harness "${harness.id}"`,
+                capabilities: harness.contextEngineHostCapabilities ?? [],
+              };
+            })();
+      };
+      const modelFallbackAvailability =
+        !params.modelResolve?.modelSelectionLocked &&
+        !hookOwnsFallbacks &&
+        !runOptions.forceFallbackRetry &&
+        params.behavior.kind === "channel-delivery"
+          ? selection.modelFallbackAvailability
+          : undefined;
       let previousModel: string | undefined;
       let transition = 0;
       return runWithModelFallback<RunEntryCandidate<T>>({
         ...selection,
-        modelFallbackAvailability:
-          !params.modelResolve?.modelSelectionLocked &&
-          !hookOwnsFallbacks &&
-          !runOptions.forceFallbackRetry &&
-          params.behavior.kind === "channel-delivery"
-            ? selection.modelFallbackAvailability
-            : undefined,
+        modelFallbackAvailability,
         ...params.identity,
         operatorAuthority,
         stickyRateLimitFallback:
@@ -353,33 +385,13 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
                 agentHarnessRuntimeOverride,
                 candidate.configuredFallbackProfileId,
               );
-              const backend =
-                route.kind === "cli"
-                  ? resolveCliBackendConfig(route.backend, params.selection.cfg, {
-                      agentId: params.identity.agentId,
-                    })
-                  : undefined;
-              const host =
-                route.kind === "cli"
-                  ? buildGenericCliContextEngineHostSupport({
-                      backendId: backend?.id ?? route.backend,
-                      ...(backend?.contextEngineHostCapabilities
-                        ? { capabilities: backend.contextEngineHostCapabilities }
-                        : {}),
-                    })
-                  : (() => {
-                      const harness = selectAgentHarness({
-                        ...harnessContext(candidate.provider, candidate.model),
-                        agentHarnessRuntimeOverride,
-                      });
-                      return {
-                        id: `agent-harness:${harness.id}`,
-                        label: `agent harness "${harness.id}"`,
-                        capabilities: harness.contextEngineHostCapabilities ?? [],
-                      };
-                    })();
               contextEngineLogicalTurnLease.selectForHost({
-                host,
+                host: resolveContextEngineHost(
+                  candidate.provider,
+                  candidate.model,
+                  agentHarnessRuntimeOverride,
+                  route,
+                ),
                 operation: "agent-run",
                 requiresDurableCommit: false,
               });
@@ -504,18 +516,31 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
             | undefined;
           try {
             const agentHarnessRuntimeOverride = resolveCandidateRuntime(provider, model);
+            const route = resolveCandidateRoute(
+              provider,
+              model,
+              agentHarnessRuntimeOverride,
+              runOptions.forceFallbackRetry ? undefined : options.configuredFallbackProfileId,
+            );
+            if (
+              modelFallbackAvailability?.kind === "rate_limit_only" &&
+              options.modelRoutingProvenance.stage === "fallback"
+            ) {
+              await prepareHarnessRuntime({ provider, model, agentHarnessRuntimeOverride });
+              contextEngineLogicalTurnLease.selectForHost({
+                host: resolveContextEngineHost(provider, model, agentHarnessRuntimeOverride, route),
+                operation: "agent-run",
+                requiresDurableCommit: false,
+                preserveEngine: true,
+              });
+            }
             const plan = await planCandidate(provider, model, agentHarnessRuntimeOverride);
             const result = await params.runCandidate(provider, model, {
               resolvedModelSelection,
               modelFallbacksOverride: selection.fallbacksOverride,
               agentHarnessRuntimeOverride,
               plan,
-              route: resolveCandidateRoute(
-                provider,
-                model,
-                agentHarnessRuntimeOverride,
-                runOptions.forceFallbackRetry ? undefined : options.configuredFallbackProfileId,
-              ),
+              route,
               assistantErrorTranscript,
               ...(runOptions.forceFallbackRetry
                 ? {
@@ -566,7 +591,7 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
             };
           } catch (error) {
             if (
-              selection.modelFallbackAvailability?.kind === "rate_limit_only" &&
+              modelFallbackAvailability?.kind === "rate_limit_only" &&
               options.modelRoutingProvenance.stage === "fallback" &&
               error instanceof ContextEngineHostMismatchError
             ) {

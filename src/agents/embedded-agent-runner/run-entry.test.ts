@@ -251,9 +251,10 @@ describe("runEmbeddedAgentEntry", () => {
     ]);
   });
 
-  it.each([false, true])(
-    "keeps the configured context engine when rate limited=%s",
-    async (limited) => {
+  it.each(["healthy", "rate limited", "in cooldown"] as const)(
+    "keeps the configured context engine when the model is %s",
+    async (scenario) => {
+      const limited = scenario !== "healthy";
       const registry = createEmptyPluginRegistry();
       registerContextEngineInRegistry(registry, "legacy", () => new LegacyContextEngine(), "core");
       registerContextEngineInRegistry(
@@ -279,7 +280,23 @@ describe("runEmbeddedAgentEntry", () => {
       const real = await vi.importActual<typeof import("../model-fallback-runner.js")>(
         "../model-fallback-runner.js",
       );
-      state.runWithModelFallback.mockImplementationOnce(real.runWithModelFallback);
+      state.runWithModelFallback.mockImplementationOnce(async (params: FallbackRunnerParams) => {
+        if (scenario !== "in cooldown") {
+          return real.runWithModelFallback(params);
+        }
+        const options = fallbackAttemptOptions(params, "rate_limit");
+        await expect(
+          params.run(fallbackRoute.provider, fallbackRoute.model, options),
+        ).rejects.toMatchObject({ reason: "route_unavailable" });
+        const result = await params.run("native-backup", "second", options);
+        return {
+          outcome: "completed",
+          provider: "native-backup",
+          model: "second",
+          result,
+          attempts: [],
+        };
+      });
       const attempted: string[] = [];
       const result = await withPluginRuntimeRegistryScope(registry, () =>
         runEntry({
@@ -311,7 +328,13 @@ describe("runEmbeddedAgentEntry", () => {
           },
         }),
       );
-      expect(attempted).toEqual(limited ? [primaryRoute.model, "second"] : [primaryRoute.model]);
+      expect(attempted).toEqual(
+        scenario === "in cooldown"
+          ? ["second"]
+          : limited
+            ? [primaryRoute.model, "second"]
+            : [primaryRoute.model],
+      );
       expect(result.model).toBe(limited ? "second" : primaryRoute.model);
       if (!limited) {
         expect(state.ensureSelectedAgentHarnessPlugin).toHaveBeenCalledOnce();
