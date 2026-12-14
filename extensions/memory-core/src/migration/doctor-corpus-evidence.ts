@@ -55,7 +55,6 @@ export async function retainCorpusEvidence(
         day: corpus.day,
         line: Number(match[2]),
         manual: legacy.has(source),
-        quotedLines: [],
       };
       evidence.set(sha256Hex(raw), record);
       if (snippet.length >= 12) {
@@ -91,11 +90,9 @@ export async function retainCorpusEvidence(
         }
         for (const [snippet, records] of matches) {
           if (text.startsWith(snippet)) {
-            const hash = sha256Hex(line);
+            const quote = { length: snippet.length, hash: sha256Hex(snippet) };
             for (const record of records) {
-              if (!record.quotedLines.includes(hash)) {
-                record.quotedLines.push(hash);
-              }
+              record.quote = quote;
             }
           }
         }
@@ -103,7 +100,7 @@ export async function retainCorpusEvidence(
     }
   }
   for (const [key, value] of evidence) {
-    if (value.manual || value.quotedLines.length) {
+    if (value.manual || value.quote) {
       await writeMemoryCoreWorkspaceEntry({
         workspaceDir,
         namespace: SESSION_EVIDENCE_NAMESPACE,

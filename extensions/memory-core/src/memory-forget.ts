@@ -51,7 +51,11 @@ import {
 import { withMemoryWorkspaceLock } from "./memory-workspace-lock.js";
 import { isMemorySessionIndexable } from "./memory/manager-session-sync-state.js";
 import { readSessionIngestionState, writeSessionIngestionState } from "./session-backfill-state.js";
-import { readSessionEvidence, SESSION_EVIDENCE_NAMESPACE } from "./session-corpus-evidence.js";
+import {
+  indexSessionQuotations,
+  readSessionEvidence,
+  SESSION_EVIDENCE_NAMESPACE,
+} from "./session-corpus-evidence.js";
 import { SESSION_CORPUS_RELATIVE_DIR } from "./session-ingestion.js";
 import { hashMemoryContent } from "./short-term-promotion-memory-write.js";
 import type { ShortTermRecallEntry } from "./short-term-promotion-types.js";
@@ -188,7 +192,7 @@ async function forgetWorkspaceMemory(
   const linked = (await readSessionEvidence(workspaceDir)).filter(({ value }) =>
     referencesSession(value.source, params.agentId, sessionIds),
   );
-  const quotedLines = new Set(linked.flatMap(({ value }) => value.quotedLines));
+  const quotations = indexSessionQuotations(linked);
   const memoryRewrites: MemoryRewrite[] = [];
   const scrub = (content: string) =>
     scrubMemoryContent({
@@ -196,7 +200,7 @@ async function forgetWorkspaceMemory(
       entryKeys,
       sessionIds,
       corpusSnippets,
-      quotedLines,
+      quotations,
       agentId: params.agentId,
     });
   let removedMemoryEntries = 0;

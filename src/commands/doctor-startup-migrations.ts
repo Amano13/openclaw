@@ -48,8 +48,9 @@ export async function planDoctorStartupMigrations(params: {
         (await hasLegacyCronStoreRepairWork({ cfg, state, recoverQuarantinedScheduleJobs: true }))
       ? "work"
       : "none";
+  const memory = await planRetiredMemoryStartup(cfg, env);
   return [
-    await planRetiredMemoryStartup(cfg, env),
+    ...(memory ? [memory] : []),
     {
       id: "cron-payloads",
       pending: payloadPending,

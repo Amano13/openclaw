@@ -1,12 +1,18 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { OpenKeyedStoreOptions } from "openclaw/plugin-sdk/runtime-doctor-migrations";
 import { beforeEach, expect, it } from "vitest";
 import { planRetiredMemoryState, stateMigrations } from "./doctor-contract-api.js";
 import { useDoctorWorkspace } from "./doctor-contract-api.test-support.js";
 import * as state from "./src/dreaming-state.js";
+import { scrubMemoryContent } from "./src/memory-forget-content.js";
 import { memoryHostWorkspacePrefix } from "./src/migration/doctor-host-event-sources.js";
-import { readSessionEvidence } from "./src/session-corpus-evidence.js";
+import {
+  indexSessionQuotations,
+  readSessionEvidence,
+  SESSION_EVIDENCE_NAMESPACE,
+} from "./src/session-corpus-evidence.js";
 import { resetMemoryCoreStateForTests } from "./src/test-helpers.js";
 
 const migration = stateMigrations.find(
@@ -186,6 +192,17 @@ it("keeps mixed files, links and unrelated events, retaining only live quotation
   const links = await readSessionEvidence(workspaceDir);
   expect(links).toHaveLength(1);
   expect(JSON.stringify(links)).not.toContain("preserved quotation");
+  expect(
+    scrubMemoryContent({
+      content:
+        "- Candidate: User: A preserved quotation. (reviewed)\n- User: A changed quotation.\n",
+      agentId: "main",
+      sessionIds: new Set(["morning"]),
+      entryKeys: new Set(),
+      corpusSnippets: new Set(),
+      quotations: indexSessionQuotations(links),
+    }).content,
+  ).toBe("- User: A changed quotation.\n");
   expect(await detect()).toBeNull();
 });
 
@@ -202,4 +219,40 @@ it("refuses changed files and retries unfinished retirement without an archive",
   expect(await rows(state.SHORT_TERM_PHASE_SIGNAL_NAMESPACE)).toEqual([]);
   expect(await fs.readdir(filename("."))).toEqual(["daily-ingestion.json"]);
   expect(await detect()).toBeNull();
+});
+
+it("leaves the source and earlier attribution intact when lineage storage is full", async () => {
+  const dir = filename("session-corpus");
+  await fs.mkdir(dir);
+  const source = path.join(dir, "2026-01-01.txt");
+  const first = "User: My first exact quotation.";
+  const second = "Assistant: My second exact quotation.";
+  const raw = `[main/sessions/main/one#L1] ${first}\n[main/sessions/main/two#L2] ${second}\n`;
+  await fs.writeFile(source, raw);
+  await fs.writeFile(path.join(fixture.workspaceDir, "DREAMS.md"), `- ${first}\n- ${second}\n`);
+  const target = input();
+  const open = target.context.openPluginStateKeyedStore;
+  target.context.openPluginStateKeyedStore = <T>(options: OpenKeyedStoreOptions) =>
+    open<T>(
+      options.namespace === SESSION_EVIDENCE_NAMESPACE ? { ...options, maxEntries: 1 } : options,
+    );
+  await expect(migration.migrateLegacyState(target)).rejects.toMatchObject({
+    code: "PLUGIN_STATE_LIMIT_EXCEEDED",
+  });
+  expect(await fs.readFile(source, "utf8")).toBe(raw);
+  expect((await readSessionEvidence(fixture.workspaceDir)).map((row) => row.value.source)).toEqual([
+    "main/sessions/main/one",
+  ]);
+  const [retained] = await readSessionEvidence(fixture.workspaceDir);
+  await fs.writeFile(path.join(fixture.workspaceDir, "DREAMS.md"), `- ${second}\n`);
+  await state.deleteMemoryCoreWorkspaceEntry({
+    namespace: SESSION_EVIDENCE_NAMESPACE,
+    workspaceDir: fixture.workspaceDir,
+    key: retained!.key,
+  });
+  await migration.migrateLegacyState(target);
+  expect((await readSessionEvidence(fixture.workspaceDir)).map((row) => row.value.source)).toEqual([
+    "main/sessions/main/two",
+  ]);
+  await expect(fs.stat(source)).rejects.toMatchObject({ code: "ENOENT" });
 });

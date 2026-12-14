@@ -15,7 +15,10 @@ import { maybeRepairWorkspaceMemoryHealth } from "./doctor-workspace.js";
 const exportDir = "memory/dreaming/exported";
 
 async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
-  const review = retiredMemoryOwner(process.env).reports(workspaceDir);
+  const review = retiredMemoryOwner(process.env)?.reports(workspaceDir);
+  if (!review) {
+    return;
+  }
   const pending = await review.pending();
   if (!pending.size) {
     return;

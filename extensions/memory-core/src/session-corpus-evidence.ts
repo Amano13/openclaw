@@ -1,12 +1,12 @@
-import { readMemoryCoreWorkspaceEntries } from "./dreaming-state.js";
+import { readMemoryCoreWorkspaceEntries, SESSION_EVIDENCE_NAMESPACE } from "./dreaming-state.js";
 
-export const SESSION_EVIDENCE_NAMESPACE = "memory-session-lineage";
+export { SESSION_EVIDENCE_NAMESPACE };
 export type SessionEvidence = {
   source: string;
   line: number;
   day: string;
   manual: boolean;
-  quotedLines: string[];
+  quote?: { length: number; hash: string };
 };
 
 export function readSessionEvidence(workspaceDir: string) {
@@ -14,4 +14,19 @@ export function readSessionEvidence(workspaceDir: string) {
     namespace: SESSION_EVIDENCE_NAMESPACE,
     workspaceDir,
   });
+}
+
+export function indexSessionQuotations(evidence: readonly { value: SessionEvidence }[]) {
+  const byLength = new Map<number, Set<string>>();
+  for (const {
+    value: { quote },
+  } of evidence) {
+    if (!quote) {
+      continue;
+    }
+    const hashes = byLength.get(quote.length) ?? new Set<string>();
+    hashes.add(quote.hash);
+    byLength.set(quote.length, hashes);
+  }
+  return byLength;
 }

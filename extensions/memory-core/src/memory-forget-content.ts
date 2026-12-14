@@ -26,12 +26,30 @@ export function referencesSession(
 export const PROMOTION_MARKER = /^\s*<!--\s*openclaw-memory-promotion:([^\n]*?)\s*-->\s*$/u;
 const LINEAGE_MARKER = /^\s*<!--\s*openclaw-memory-lineage:[^\n]*?-->\s*$/u;
 
+type Quotations = ReadonlyMap<number, ReadonlySet<string>>;
+function containsQuotation(line: string, quotations?: Quotations) {
+  if (!quotations?.size) {
+    return false;
+  }
+  for (const { index } of line.matchAll(/(?:User|Assistant): /gu)) {
+    for (const [length, hashes] of quotations) {
+      if (
+        index + length <= line.length &&
+        hashes.has(sha256Hex(line.slice(index, index + length)))
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function scrubMemoryContent(params: {
   content: string;
   entryKeys: ReadonlySet<string>;
   sessionIds: ReadonlySet<string>;
   corpusSnippets: ReadonlySet<string>;
-  quotedLines?: ReadonlySet<string>;
+  quotations?: Quotations;
   agentId: string;
 }): { content: string; removedEntries: number; removedLines: number } {
   const lines = params.content.split("\n");
@@ -69,8 +87,7 @@ export function scrubMemoryContent(params: {
       continue;
     }
     if (
-      (params.quotedLines?.size &&
-        params.quotedLines.has(sha256Hex(lines[index]!.replace(/\r$/u, "")))) ||
+      containsQuotation(lines[index]!, params.quotations) ||
       corpusSnippets.some((snippet) => lines[index]?.includes(snippet))
     ) {
       lines.splice(index, 1);

@@ -9,6 +9,7 @@ import { createPluginRuntimeStore } from "openclaw/plugin-sdk/runtime-store";
 import { captureMemoryMutationAuthority } from "./memory-mutation-authority.js";
 
 const MEMORY_CORE_PLUGIN_ID = "memory-core";
+export const SESSION_EVIDENCE_NAMESPACE = "memory-session-lineage";
 export const SESSION_BACKFILL_FILES_NAMESPACE = "session-backfill-files";
 export const SESSION_BACKFILL_SEEN_NAMESPACE = "session-backfill-seen";
 export const SESSION_BACKFILL_REWIND_NAMESPACE = "session-backfill-rewind";
@@ -93,6 +94,7 @@ export function openWorkspaceStore<T>(namespace: string): PluginStateKeyedStore<
   return openMemoryCoreStateStore<WorkspaceValue<T>>({
     namespace,
     maxEntries: DREAMING_WORKSPACE_STATE_MAX_ENTRIES,
+    ...(namespace === SESSION_EVIDENCE_NAMESPACE ? { overflowPolicy: "reject-new" as const } : {}),
   });
 }
 

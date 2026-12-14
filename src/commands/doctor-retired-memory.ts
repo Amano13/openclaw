@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { createPluginStateKeyedStore } from "../plugin-state/plugin-state-store.js";
 import type { PluginDoctorStateMigrationContext } from "../plugins/doctor-contract-module.js";
-import { loadBundledPluginPublicArtifactModuleSync } from "../plugins/public-surface-loader.js";
+import { loadBundledPluginPublicArtifactModuleFromCandidatesSync } from "../plugins/public-surface-loader.js";
 import { resolveOpenClawStateSqlitePath } from "../state/openclaw-state-db.paths.js";
 import type { DoctorStartupMigration } from "./doctor-startup-migrations.js";
 
@@ -29,10 +29,14 @@ type RetiredMemoryContract = {
 };
 
 export function retiredMemoryOwner(env: NodeJS.ProcessEnv) {
-  const contract = loadBundledPluginPublicArtifactModuleSync<RetiredMemoryContract>({
+  const contract = loadBundledPluginPublicArtifactModuleFromCandidatesSync<RetiredMemoryContract>({
     dirName: "memory-core",
-    artifactBasename: "doctor-contract-api.js",
+    artifactCandidates: ["doctor-contract-api.js"],
+    env,
   });
+  if (!contract) {
+    return undefined;
+  }
   const context: PluginDoctorStateMigrationContext = {
     runAgentWorker: async (agentId, operation) => {
       const { runDoctorAgentWorker } = await import("../infra/doctor-agent-worker.js");
@@ -50,9 +54,12 @@ export function retiredMemoryOwner(env: NodeJS.ProcessEnv) {
 export async function planRetiredMemoryStartup(
   cfg: OpenClawConfig,
   env: NodeJS.ProcessEnv,
-): Promise<DoctorStartupMigration> {
+): Promise<DoctorStartupMigration | undefined> {
   const databasePath = resolveOpenClawStateSqlitePath(env);
   const owner = retiredMemoryOwner(env);
+  if (!owner) {
+    return undefined;
+  }
   const plan = await owner.plan(cfg);
   async function prepareBackup() {
     const changes: string[] = [];

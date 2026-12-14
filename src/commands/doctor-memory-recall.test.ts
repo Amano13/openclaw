@@ -8,6 +8,14 @@ import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import { maybeRepairMemoryRecallHealth } from "./doctor-memory-recall.js";
 import { retiredMemoryOwner } from "./doctor-retired-memory.js";
 
+function memoryOwner(env: NodeJS.ProcessEnv) {
+  const owner = retiredMemoryOwner(env);
+  if (!owner) {
+    throw new Error("Missing bundled Memory Core test artifact");
+  }
+  return owner;
+}
+
 it.each(["keep", "export", "discard"] as const)(
   "applies %s only once to recorded Dreaming reports",
   async (choice) => {
@@ -44,7 +52,7 @@ it.each(["keep", "export", "discard"] as const)(
         inlinePath,
         reportPath,
       });
-      await (await retiredMemoryOwner(state.env).plan(cfg)).apply();
+      await (await memoryOwner(state.env).plan(cfg)).apply();
       await maybeRepairMemoryRecallHealth({
         cfg,
         prompter: createDoctorPrompterFixture(true, false),
@@ -108,9 +116,7 @@ it("preserves edited and uncorroborated reports even with unchanged timestamps",
       }
       await fs.writeFile(reportPath, content);
       await fs.utimes(reportPath, mtime, mtime);
-      await (
-        await retiredMemoryOwner(state.env).plan({ agents: { defaults: { workspace } } })
-      ).apply();
+      await (await memoryOwner(state.env).plan({ agents: { defaults: { workspace } } })).apply();
       await maybeRepairMemoryRecallHealth({
         cfg: { agents: { defaults: { workspace } } },
         prompter,
