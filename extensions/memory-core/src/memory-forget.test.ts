@@ -411,6 +411,7 @@ describe("memory forget", () => {
     const remaining = await readText(file);
     expect(remaining).toContain("Private launch note for project.jsonl.");
     expect(remaining).not.toContain("Private launch note for project. ");
+    await fs.writeFile(file, remaining.replace("-->\n", "-->  \n"));
     await forget("project.jsonl");
     expect(await readText(file)).toBe(note);
     expect((await runSessionBackfill(options)).candidateCount).toBe(0);
