@@ -174,7 +174,6 @@ function readRewindEntries(workspaceDir: string) {
 }
 
 async function readBackfillHistory(workspaceDir: string, agentId: string) {
-  const staged = new Map<string, string>();
   const reservations = new Set<string>();
   const applied = new Set<string>();
   const written = new Set<string>();
@@ -190,9 +189,6 @@ async function readBackfillHistory(workspaceDir: string, agentId: string) {
     }
     for (const item of value.candidates.filter(isSessionBackfillRewindCandidate)) {
       if (value.agentId === undefined && value.applied) {
-        if (item.scope.startsWith(`${agentId}:`) && !isReleasedHash(item.hash)) {
-          staged.set(item.hash, item.scope);
-        }
         continue;
       }
       rewindFrom.set(
@@ -218,12 +214,7 @@ async function readBackfillHistory(workspaceDir: string, agentId: string) {
       }
     }
   }
-  for (const hash of applied) {
-    staged.delete(hash);
-  }
   return {
-    staged,
-    stagedScopes: new Set(staged.values()),
     applied,
     reservations,
     written,
@@ -372,7 +363,6 @@ export async function openSessionBackfillJournal(
     });
   };
   return {
-    stagedScopes: prior.stagedScopes,
     async inspect(
       candidate: SessionIngestionCandidate,
     ): Promise<"applied" | "copy" | "unresolved" | SessionBackfillCandidate["existingCorpusLine"]> {
@@ -380,9 +370,6 @@ export async function openSessionBackfillJournal(
         return (prior.rewindFrom.get(candidate.stateKey) ?? Infinity) <= candidate.contentIndex
           ? "applied"
           : "copy";
-      }
-      if (candidate.alreadySeen && !prior.staged.has(candidate.hash)) {
-        return "applied";
       }
       let disputed = false;
       for (const { output } of prior.pending.get(candidate.hash) ?? []) {

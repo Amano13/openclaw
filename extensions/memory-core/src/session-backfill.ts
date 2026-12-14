@@ -130,7 +130,8 @@ async function collectSessionBackfillCandidates(params: {
   for (const source of params.sources) {
     const sourceKey = JSON.stringify([source.stateKey, source.absolutePath]);
     const revision = JSON.stringify([source.contentRevision, source.buildOptions, source.scope]);
-    const checkpoint = params.files[source.stateKey];
+    const file = params.files[source.stateKey];
+    const checkpoint = file?.markdown ? file : undefined;
     let pending = params.drain?.scans?.get(sourceKey);
     if (
       !pending ||
@@ -141,7 +142,7 @@ async function collectSessionBackfillCandidates(params: {
     ) {
       const scan = await scanSessionIngestionSource({
         source,
-        previous: params.journal.stagedScopes.has(source.scope) ? undefined : checkpoint,
+        previous: checkpoint,
         seenMessages: params.seenMessages,
         timezone: params.timezone,
         verifyContent: true,
@@ -323,6 +324,7 @@ async function executeSessionBackfillBatchCore(
     hasMore ||= scan.byTime.size > 0;
     scan.fileState = {
       ...scan.fileState,
+      markdown: true,
       lastContentLine: Math.min(scan.endIndex, scan.byLine.values().next().value ?? Infinity),
     };
     nextFiles[scan.stateKey] = scan.fileState;

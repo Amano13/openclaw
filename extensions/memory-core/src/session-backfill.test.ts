@@ -18,7 +18,9 @@ import { closeOpenClawAgentDatabasesAsync } from "openclaw/plugin-sdk/sqlite-run
 import { awaitGateBeforeSettlement } from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMemorySessionBackfillCli } from "./cli-session-backfill.js";
+import { writeSessionIngestionState } from "./dreaming-ingestion-state.js";
 import {
+  clearMemoryCoreWorkspaceNamespace,
   readMemoryCoreWorkspaceEntries,
   writeMemoryCoreWorkspaceEntry,
   SESSION_BACKFILL_REWIND_NAMESPACE,
@@ -257,38 +259,49 @@ describe("runSessionBackfill", () => {
     }
   });
 
-  it("recovers staged-only receipts without repeating published excerpts or readmitting forgotten sources", async () => {
-    const workspaceDir = await createIsolatedWorkspace("staged-only-");
-    await seedOwner("staged", "My weekly meeting is Thursday.");
-    await seedOwner("forgotten", "This note should stay forgotten.");
-    const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(2);
-    const store = { workspaceDir, namespace: SESSION_BACKFILL_REWIND_NAMESPACE };
-    const entries = await readMemoryCoreWorkspaceEntries<{
-      agentId?: string;
-      version: 1;
-      applied: true;
-      candidates: unknown[];
-    }>(store);
-    for (const { key, value } of entries) {
-      delete value.agentId;
-      await writeMemoryCoreWorkspaceEntry({ ...store, key, value });
-    }
-    await fs.unlink(file);
-    seedMemoryForgetTombstones({ agentId: "main", sessionIds: ["forgotten"] });
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(1);
-    expect(
-      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
-    ).toBe(0);
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(1);
-    expect(await fs.readFile(file, "utf8")).toContain("My weekly meeting is Thursday.");
-    expect(await fs.readFile(file, "utf8")).not.toContain("This note should stay forgotten.");
-    expect((await runBackfill(workspaceDir, { apply: true })).candidateCount).toBe(0);
-    expect(
-      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
-    ).toBe(1);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(1);
-  });
+  it.each(["manual", "nightly"])(
+    "recovers %s staging without repeating imports or readmitting forgotten sources",
+    async (source) => {
+      const workspaceDir = await createIsolatedWorkspace("staged-only-");
+      await seedOwner("staged", "My weekly meeting is Thursday.");
+      await seedOwner("forgotten", "This note should stay forgotten.");
+      const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
+      expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(2);
+      const state = await dreamingTestState.readSessionIngestionState(workspaceDir);
+      for (const cursor of Object.values(state.files)) {
+        delete cursor.markdown;
+      }
+      await writeSessionIngestionState(workspaceDir, state);
+      const store = { workspaceDir, namespace: SESSION_BACKFILL_REWIND_NAMESPACE };
+      if (source === "nightly") {
+        await clearMemoryCoreWorkspaceNamespace(store);
+      }
+      const entries = await readMemoryCoreWorkspaceEntries<{
+        agentId?: string;
+        version: 1;
+        applied: true;
+        candidates: unknown[];
+      }>(store);
+      for (const { key, value } of entries) {
+        delete value.agentId;
+        await writeMemoryCoreWorkspaceEntry({ ...store, key, value });
+      }
+      await fs.unlink(file);
+      seedMemoryForgetTombstones({ agentId: "main", sessionIds: ["forgotten"] });
+      expect((await runBackfill(workspaceDir)).candidateCount).toBe(1);
+      expect(
+        (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+      ).toBe(0);
+      expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(1);
+      expect(await fs.readFile(file, "utf8")).toContain("My weekly meeting is Thursday.");
+      expect(await fs.readFile(file, "utf8")).not.toContain("This note should stay forgotten.");
+      expect((await runBackfill(workspaceDir, { apply: true })).candidateCount).toBe(0);
+      expect(
+        (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+      ).toBe(1);
+      expect((await runBackfill(workspaceDir)).candidateCount).toBe(1);
+    },
+  );
 
   it("reports unavailable transcripts instead of completing the import and allows retry", async () => {
     const workspaceDir = await createIsolatedWorkspace("unavailable-");

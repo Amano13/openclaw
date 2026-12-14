@@ -80,7 +80,6 @@ export type SessionIngestionSource = {
 export type SessionIngestionCandidate = SessionIngestionMessage & {
   contentIndex: number;
   released: { hashes: readonly [string, string?]; timestampMs: number; sqliteScope?: string };
-  alreadySeen?: true;
   hash: string;
   lineNumber: number;
   scope: string;
@@ -533,7 +532,6 @@ async function scanSessionEntryLines(
     }
     state.candidates.push({
       contentIndex: index,
-      ...(alreadySeen ? { alreadySeen: true } : {}),
       released: {
         hashes: legacyHash
           ? params.source.buildOptions.agentId

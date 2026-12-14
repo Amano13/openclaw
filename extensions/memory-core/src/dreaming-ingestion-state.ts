@@ -62,6 +62,7 @@ export type DailyIngestionState = {
 };
 
 export type SessionIngestionFileState = {
+  markdown?: true;
   mtimeMs: number;
   size: number;
   contentHash: string;
@@ -161,6 +162,7 @@ export async function readSessionIngestionState(
       ...(typeof file.entryIdsHash === "string" ? { entryIdsHash: file.entryIdsHash } : {}),
       lineCount,
       lastContentLine: Math.min(lineCount, lastContentLine),
+      ...(file.markdown === true ? { markdown: true as const } : {}),
       ...(typeof file.excludedReason === "string" && file.excludedReason.trim()
         ? { excludedReason: file.excludedReason.trim() }
         : {}),
