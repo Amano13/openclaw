@@ -155,7 +155,12 @@ function projectResponse(result: SessionsUsageResult) {
   };
 }
 
-function watchWire(page: Page, token: string, onResponse?: (response: WireResponse) => void) {
+function watchWire(
+  page: Page,
+  token: string,
+  onResponse?: (response: WireResponse) => void,
+  onUsage?: () => void,
+) {
   const requests: Array<{
     id: string;
     method: string;
@@ -185,6 +190,9 @@ function watchWire(page: Page, token: string, onResponse?: (response: WireRespon
       };
       requests.push(record);
       outstanding.set(frame.id, record);
+      if (frame.method === "sessions.usage") {
+        onUsage?.();
+      }
     });
     socket.on("framereceived", ({ payload }) => {
       const frame = JSON.parse(String(payload));
@@ -672,6 +680,7 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
       if (historyModule) {
         history = await historyModule.openForegroundHistory(port, token);
       }
+      let burst: ReturnType<NonNullable<typeof history>["burst"]> | undefined;
       wire = watchWire(
         page,
         token,
@@ -688,6 +697,7 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
               }
             }
           : undefined,
+        () => burst?.onUsage(),
       );
       await page.addInitScript("globalThis.__name = (fn) => fn");
       await page.addInitScript(
@@ -804,11 +814,12 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
             }),
             { line, summary, timeout },
           );
+          burst = !period ? history?.burst() : undefined;
           await button.click();
-          const reads = !period ? history?.burst() : undefined;
           const firstTrustedMs = await observer.evaluate((watch) => watch.result);
           await observer.dispose();
-          const chats = await reads;
+          const chats = await burst?.finish();
+          burst = undefined;
           const gatewayCpu = measureGatewayCpuUsage(cpu, await readGatewayCpuUsage(child));
           const reports: WireResponse[] = wire.responses
             .slice(start)
@@ -824,7 +835,24 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
             load: os.loadavg(),
           });
           assert(firstTrustedMs !== null, `Chart did not settle: ${summary}`);
-          assert(chats?.every((slot) => slot.kind === "ok") ?? true, "Chat history failed");
+          if (chats) {
+            assert.equal(chats.length, 4);
+            assert(
+              chats.every((slot) => slot.kind === "ok"),
+              "Chat history failed",
+            );
+            const first = reports[0];
+            assert(
+              first &&
+                chats.some(
+                  (slot) =>
+                    slot.kind === "ok" &&
+                    slot.startedAtMs < first.requestMs + first.ms &&
+                    slot.endedAtMs > first.requestMs,
+                ),
+              "No chat overlapped the initial Usage request",
+            );
+          }
           assert(reports.every((report) => report.ok));
           if (period) {
             assert.equal(reports.length, 0);

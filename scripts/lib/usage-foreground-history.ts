@@ -124,16 +124,27 @@ export async function openForegroundHistory(port: number, token: string) {
   }
 
   return {
-    async burst() {
-      const start = performance.now();
+    burst() {
       const offset = slots.length;
-      await Promise.all(
-        [75, 225, 375, 525].map(async (ms, slot) => {
-          await delay(ms);
-          await read(slot, start + ms);
-        }),
-      );
-      return slots.slice(offset);
+      const reads = [read(0, performance.now())];
+      return {
+        onUsage() {
+          if (reads.length === 1) {
+            const start = performance.now();
+            reads.push(
+              read(1, start),
+              ...[150, 300].map(async (ms, index) => {
+                await delay(ms);
+                await read(index + 2, start + ms);
+              }),
+            );
+          }
+        },
+        async finish() {
+          await Promise.all(reads);
+          return slots.slice(offset);
+        },
+      };
     },
     arm() {
       armed = true;
