@@ -818,14 +818,17 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
           await button.click();
           const firstTrustedMs = await observer.evaluate((watch) => watch.result);
           await observer.dispose();
+          const gatewayCpu = measureGatewayCpuUsage(cpu, await readGatewayCpuUsage(child));
           const chats = await burst?.finish();
           burst = undefined;
-          const gatewayCpu = measureGatewayCpuUsage(cpu, await readGatewayCpuUsage(child));
+          const throughHistoryCpu =
+            chats && measureGatewayCpuUsage(cpu, await readGatewayCpuUsage(child));
           const reports: WireResponse[] = wire.responses
             .slice(start)
             .filter((response) => response.method === "sessions.usage");
           results.push({
             chats,
+            throughHistoryCpu,
             phase,
             firstTrustedMs,
             tokens,
