@@ -12,19 +12,20 @@ export function indexSessionImportItems(content: string, lines: readonly string[
   if (!content.includes("<!-- openclaw:session-import:")) {
     return items;
   }
-  const ends = new Map<number, number>();
+  const ranges = new Map<number, { end: number; topLevel: boolean }>();
   for (const token of markdown.parse(content, {})) {
     if (token.type === "list_item_open" && token.map) {
-      ends.set(token.map[0], token.map[1]);
+      ranges.set(token.map[0], { end: token.map[1], topLevel: token.level === 1 });
     }
   }
   for (let start = 0; start < lines.length; start++) {
     const first = lines[start]!;
+    const range = ranges.get(start);
     const citation = IMPORT_START.exec(first);
     let marker = IMPORT_MARKER.exec(first);
     let end = start + 1;
     if (citation) {
-      const limit = ends.get(start) ?? end;
+      const limit = range?.end ?? end;
       for (let i = end; i <= limit && i < lines.length; i++) {
         const line = lines[i]!;
         const next = IMPORT_MARKER.exec(line);
@@ -52,7 +53,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
       items.set(start, {
         agentId: marker[1]!,
         sessionId: marker[2]!,
-        edited: end > start + 1,
+        edited: !range?.topLevel || end > start + 1,
         lineCount: end - start + (separator ? 1 : 0),
       });
       start = end - 1;

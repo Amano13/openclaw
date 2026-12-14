@@ -495,15 +495,16 @@ describe("runSessionBackfill", () => {
       ownerMessage("Keep this excerpt after editing."),
       ownerMessage("Keep this excerpt with an added paragraph."),
       ownerMessage("Keep the unindented continuation."),
+      ownerMessage("Keep the fenced example."),
       ownerMessage("Remove this imported excerpt."),
     ]);
     const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
     await fs.mkdir(path.dirname(file), { recursive: true });
     const authored = "My handwritten note.\r\nNo final newline";
     await fs.writeFile(file, authored);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(4);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(5);
     expect(await fs.readFile(file, "utf8")).toBe(authored);
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(4);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(5);
     const output = await fs.readFile(file, "utf8");
     expect(output).toContain("Remove this imported excerpt.");
     expect(output.endsWith("\n\n" + authored)).toBe(true);
@@ -515,6 +516,7 @@ describe("runSessionBackfill", () => {
       file,
       output
         .replace("Keep this excerpt after editing.", "Manually updated note.")
+        .replace(/^.*Keep the fenced example\..*$/mu, "```md\n$&\n```")
         .replace(/Remove this imported excerpt\.[^\n]*/u, "$&\n<div>Keep this note.</div>")
         .replace(/Keep the unindented continuation\.[^\n]*/u, "$&\nMore context.")
         .replace(
@@ -527,6 +529,7 @@ describe("runSessionBackfill", () => {
     ).toBe(1);
     const kept = await fs.readFile(file, "utf8");
     expect(kept).toContain("Manually updated note.");
+    expect(kept).toMatch(/```md\n[^\n]*Keep the fenced example\.[^\n]*\n```/u);
     expect(kept).toContain("Keep the unindented continuation.");
     expect(kept).toContain("More context.");
     expect(kept).toContain("Keep this excerpt with an added paragraph.");
@@ -537,7 +540,7 @@ describe("runSessionBackfill", () => {
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
     ).toBe(0);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(4);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(5);
     await expect(fs.stat(path.join(workspaceDir, "DREAMS.md"))).rejects.toMatchObject({
       code: "ENOENT",
     });
