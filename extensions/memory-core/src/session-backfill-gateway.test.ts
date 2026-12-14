@@ -84,6 +84,7 @@ describe("session backfill gateway methods", () => {
 
   it("keeps legacy preview read-only and all owner operations admin-only", () => {
     const { methods } = createHarness();
+    expect(methods.get("memory.sessionBackfill.preview.owner")?.scope).toBe("operator.admin");
     for (const operation of ["preview", "apply", "rollback"]) {
       const method = `memory.sessionBackfill.${operation}`;
       const expectedScope = operation === "preview" ? "operator.read" : "operator.admin";
@@ -92,6 +93,19 @@ describe("session backfill gateway methods", () => {
       expect(methods.get(`${method}.markdown.owner`)?.scope).toBe("operator.admin");
     }
   });
+
+  it.each(["apply", "rollback"])(
+    "rejects staging-era %s without touching workspace files",
+    async (method) => {
+      const { methods } = createHarness();
+      const respond = await invoke(methods, method, { agentId: "main" });
+      expect(executeBatchMock).not.toHaveBeenCalled();
+      expectInvalid(
+        respond,
+        "Update the Control UI and reload it before changing session imports. This Gateway writes workspace Markdown, not diary entries.",
+      );
+    },
+  );
 
   it("validates preview params and returns at most three samples per day", async () => {
     const pluginConfig = { memoryPolicy: { excludeSessions: { channels: ["discord"] } } };
@@ -126,7 +140,7 @@ describe("session backfill gateway methods", () => {
   it.each([
     ["preview", { from: "2026-08-01", to: "2026-07-01" }, "from must not be after to."],
     ["preview", { archiveFiles: [] }, "unexpected parameter: archiveFiles"],
-    ["rollback", { from: "2026-07-01" }, "unexpected parameter: from"],
+    ["rollback.markdown", { from: "2026-07-01" }, "unexpected parameter: from"],
     ["preview", { agentId: "missing" }, 'Unknown agent id "missing".'],
   ] as const)("rejects %s params %j before executing", async (operation, params, message) => {
     const { methods } = createHarness();
@@ -161,7 +175,10 @@ describe("session backfill gateway methods", () => {
     );
     mockBatch([], { rollback: { removedStagedEntries: 2 } });
 
-    const applyRespond = await invoke(methods, "apply", { agentId: "main", limitDays: 14 });
+    const applyRespond = await invoke(methods, "apply.markdown", {
+      agentId: "main",
+      limitDays: 14,
+    });
     expect(executeBatchMock).toHaveBeenCalledWith(expect.objectContaining({ pluginConfig }));
     expect(applyRespond).toHaveBeenCalledWith(
       true,
@@ -172,7 +189,7 @@ describe("session backfill gateway methods", () => {
         cursor: { advanced: true, exhausted: false, hasMore: false },
       }),
     );
-    const rollbackRespond = await invoke(methods, "rollback", { agentId: "main" });
+    const rollbackRespond = await invoke(methods, "rollback.markdown", { agentId: "main" });
     expect(rollbackRespond).toHaveBeenCalledWith(true, {
       removedStagedEntries: 2,
     });

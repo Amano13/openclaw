@@ -360,13 +360,18 @@ describe("memory-core plugin runtime registration", () => {
           registerMemoryCapability,
         }),
       );
-      expect(registerGatewayMethod.mock.calls.map(([name]) => name).toSorted()).toEqual(
-        ["apply", "preview", "rollback"].flatMap((operation) => [
-          `memory.sessionBackfill.${operation}`,
-          `memory.sessionBackfill.${operation}.markdown`,
-          `memory.sessionBackfill.${operation}.markdown.owner`,
-        ]),
-      );
+      expect(registerGatewayMethod.mock.calls.map(([name]) => name).toSorted()).toEqual([
+        "memory.sessionBackfill.apply",
+        "memory.sessionBackfill.apply.markdown",
+        "memory.sessionBackfill.apply.markdown.owner",
+        "memory.sessionBackfill.preview",
+        "memory.sessionBackfill.preview.markdown",
+        "memory.sessionBackfill.preview.markdown.owner",
+        "memory.sessionBackfill.preview.owner",
+        "memory.sessionBackfill.rollback",
+        "memory.sessionBackfill.rollback.markdown",
+        "memory.sessionBackfill.rollback.markdown.owner",
+      ]);
       expect(registerService.mock.calls.map(([service]) => service.id)).toEqual([
         "memory-core-standing-intents",
       ]);

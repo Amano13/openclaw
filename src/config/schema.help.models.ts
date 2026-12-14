@@ -165,9 +165,9 @@ export const MODEL_FIELD_HELP: Record<string, string> = {
   "agents.defaults.workspace":
     "Default agent workspace for bootstrap and memory files. Also used as the working directory when agents.defaults.cwd is unset. Set this explicitly when running from wrappers so path resolution stays consistent.",
   "agents.defaults.workspaceFileMode":
-    'New memory-core MEMORY.md permissions: "0600", "0620", "0640", or "0660". Unset keeps exact 0600; configured modes respect the writing host\'s umask. Existing files, daily memory, session corpus, and private state are unchanged. Directory traversal and default ACLs must be provisioned separately.',
+    "Legacy memory file mode retained for compatibility. The bundled writer retired with Dreaming. New session imports are private (0600); existing permissions are unchanged.",
   "agents.entries.*.workspaceFileMode":
-    "Overrides agents.defaults.workspaceFileMode for this agent's newly created human-readable memory outputs. Existing file permissions are preserved; the writing host applies its own umask.",
+    "Legacy per-agent memory file mode. Bundled memory no longer uses this setting. New session imports are private (0600).",
   "agents.defaults.cwd":
     "Working directory for agent reply runs, separate from workspace bootstrap and memory files. Agent-specific cwd and session-spawned cwd take precedence. Supports ~ and relative paths; a distinct cwd requires an unsandboxed run.",
   "agents.defaults.skipBootstrap":

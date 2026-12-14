@@ -401,6 +401,12 @@ describe("memory forget", () => {
     const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
     const note = "An unrelated note.\n";
     await fs.appendFile(file, note);
+    const corpusDir = h.path("memory", ".dreams", "session-corpus");
+    await fs.mkdir(corpusDir, { recursive: true });
+    await fs.writeFile(
+      path.join(corpusDir, "2026-08-26.txt"),
+      "[main/sessions/main/project#L1] User: Private launch note for project.jsonl.\n",
+    );
     await forget("project");
     const remaining = await readText(file);
     expect(remaining).toContain("Private launch note for project.jsonl.");

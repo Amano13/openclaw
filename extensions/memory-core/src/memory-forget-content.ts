@@ -51,12 +51,6 @@ export function scrubMemoryContent(params: {
       index = start - 1;
       continue;
     }
-    if (corpusSnippets.some((snippet) => lines[index]?.includes(snippet))) {
-      lines.splice(index, 1);
-      removedLines += 1;
-      index -= 1;
-      continue;
-    }
     const imported = / <!-- openclaw:session-import:([^:\s]+):([^:\s]+):[\w-]{43} -->\r?$/u.exec(
       lines[index] ?? "",
     );
@@ -66,6 +60,12 @@ export function scrubMemoryContent(params: {
         removedLines++;
         index--;
       }
+      continue;
+    }
+    if (corpusSnippets.some((snippet) => lines[index]?.includes(snippet))) {
+      lines.splice(index, 1);
+      removedLines += 1;
+      index -= 1;
       continue;
     }
     if (!referencesSession(lines[index] ?? "", params.agentId, params.sessionIds)) {
