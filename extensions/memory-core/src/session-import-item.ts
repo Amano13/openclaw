@@ -22,6 +22,27 @@ export function* retainedSessionImportHashes(content: string, agentId: string) {
   }
 }
 
+function matchesCitation(marker: RegExpExecArray, citation: RegExpExecArray) {
+  const source = citation[2]!.split("/").at(-1)!;
+  return (
+    marker[1] === citation[1] &&
+    (marker[2] === source || marker[2] === parseUsageCountedSessionIdFromFileName(source))
+  );
+}
+
+function markerInLine(line: string, citation?: RegExpExecArray | null) {
+  const trailing = IMPORT_MARKER.exec(line);
+  if (trailing || !citation) {
+    return trailing;
+  }
+  for (const marker of line.matchAll(IMPORT_IDENTITY)) {
+    if (matchesCitation(marker, citation)) {
+      return marker;
+    }
+  }
+  return null;
+}
+
 export function sessionImportBoundary(hash: string) {
   return `<!-- openclaw:session-import-end:${hash} -->`;
 }
@@ -41,25 +62,18 @@ export function indexSessionImportItems(content: string, lines: readonly string[
     const first = lines[start]!;
     const range = ranges.get(start);
     const citation = IMPORT_CITATION.exec(first);
-    let marker = IMPORT_MARKER.exec(first);
+    let marker = markerInLine(first, range ? citation : null);
     let end = start + 1;
     if (range && (marker || citation)) {
       const limit = range.end;
       for (let i = end; i <= limit && i < lines.length; i++) {
         const line = lines[i]!;
-        const next = IMPORT_MARKER.exec(line);
+        const next = markerInLine(line, i < limit ? citation : null);
         if (i === limit && (!next || i !== end || line.slice(0, next.index).trim())) {
           break;
         }
         if (next) {
-          if (marker || !citation) {
-            break;
-          }
-          const source = citation[2]!.split("/").at(-1)!;
-          if (
-            next[1] !== citation[1] ||
-            (next[2] !== source && next[2] !== parseUsageCountedSessionIdFromFileName(source))
-          ) {
+          if (marker || !citation || !matchesCitation(next, citation)) {
             break;
           }
           marker = next;

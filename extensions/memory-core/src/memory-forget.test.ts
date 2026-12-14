@@ -467,6 +467,29 @@ describe("memory forget", () => {
     }
   });
 
+  it("keeps an inline correction through rollback and removes its complete item on explicit forget", async () => {
+    await seedMemoryForgetSession("inline-edit");
+    await h.append("inline-edit", {
+      role: "user",
+      content: "Meet on Tuesday.",
+      timestamp: Date.parse("2026-08-26T12:00:00.000Z"),
+      __openclaw: { senderIsOwner: true },
+    });
+    const options = { agentId: "main", workspaceDir: h.workspaceDir, timezone: "UTC" };
+    const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
+    await runSessionBackfill({ ...options, apply: true });
+    const neighbor = "- Keep this unrelated note.\n";
+    const edited = (await readText(file)).replace("-->", "--> Actually Thursday.") + neighbor;
+    await fs.writeFile(file, edited);
+    expect(
+      (await runSessionBackfill({ ...options, rollback: true })).rollback?.removedStagedEntries,
+    ).toBe(0);
+    expect((await runSessionBackfill(options)).candidateCount).toBe(0);
+    expect(await readText(file)).toBe(edited);
+    await forget("inline-edit");
+    expect(await readText(file)).toBe(neighbor);
+  });
+
   it.each(["rollback", "forget"])(
     "preserves existing indented Markdown on %s",
     async (operation) => {
