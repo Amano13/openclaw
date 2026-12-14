@@ -183,6 +183,7 @@ export const responsesDictationRecording = {
     Reflect.set(options, DICTATION_RECORDING, recording);
   },
   get(options: object | undefined) {
+    // SAFETY: Only set() writes this private symbol, with a typed dictation recording.
     return options && (Reflect.get(options, DICTATION_RECORDING) as DictationRecording | undefined);
   },
   copy(source: object | undefined, target: object): void {
