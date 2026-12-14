@@ -295,6 +295,10 @@ describe("runSessionBackfill", () => {
       candidateCount: 0,
       legacyProgress: [{ count: 1 }],
     });
+    await fs.unlink(path.join(dir, "2026-02-01.txt"));
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(1);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(1);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
   });
 
   it.each(["manual", "nightly"])(

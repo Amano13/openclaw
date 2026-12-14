@@ -120,12 +120,12 @@ function hasReleasedQuote(
   index: ReleasedQuotes,
   source: string,
   snippet: string,
-  acceptsLine: (line: number) => boolean,
+  acceptsLine?: (line: number) => boolean,
 ) {
   for (const [width, group] of index.get(source) ?? []) {
     const text = renderSessionCorpusLine(source, group.line, snippet).slice(width);
     const ordinals = group.quotes.get(text);
-    if (ordinals?.some(acceptsLine)) {
+    if (ordinals && (!acceptsLine || ordinals.some(acceptsLine))) {
       return true;
     }
   }
@@ -136,6 +136,7 @@ function indexCorpusDay(day: string, raw: string) {
   const lines = raw ? raw.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n") : [];
   const positions = Map.groupBy(lines.keys(), (index) => lines[index]!);
   let outputs: Map<string, number> | undefined;
+  let released: ReleasedQuotes | undefined;
   return {
     findOutput(output: string) {
       if (!outputs) {
@@ -147,6 +148,18 @@ function indexCorpusDay(day: string, raw: string) {
         }
       }
       return outputs.get(output);
+    },
+    hasReleasedQuote(source: string, snippet: string) {
+      if (!released) {
+        released = new Map();
+        for (const line of positions.keys()) {
+          indexReleasedQuote(released, line);
+        }
+      }
+      return (
+        hasReleasedQuote(released, source, snippet) ||
+        positions.has(renderSessionCorpusLine(source, 1, snippet))
+      );
     },
   };
 }
@@ -245,12 +258,33 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
 
   async function matchesRelease(candidate: SessionIngestionCandidate) {
     const { timestampMs, hashes, sqliteScope } = candidate.released;
-    if (hashes.some((hash) => hash && prior.releasedByHash.has(hash))) {
-      return true;
-    }
     if (timestampMs > 0) {
+      const sources = new Set(
+        hashes.flatMap((hash) =>
+          hash ? (prior.releasedByHash.get(hash) ?? []).map(historicalSource) : [],
+        ),
+      );
+      if (!sources.size) {
+        return false;
+      }
+      const possibleDays = new Set([candidate.day]);
+      for (const offset of [-86_400_000, 0, 86_400_000]) {
+        const date = new Date(timestampMs + offset);
+        if (Number.isFinite(date.getTime())) {
+          possibleDays.add(date.toISOString().slice(0, 10));
+        }
+      }
+      for (const day of possibleDays) {
+        const corpus = await corpusDay(day);
+        for (const source of sources) {
+          if (corpus.hasReleasedQuote(source, candidate.snippet)) {
+            return true;
+          }
+        }
+      }
       return false;
     }
+
     const scopes = sqliteScope ? [candidate.scope, sqliteScope] : [candidate.scope];
     if (!candidate.sessionOrigin || !scopes.some((scope) => prior.releasedByScope.has(scope))) {
       return false;
