@@ -109,18 +109,18 @@ export async function removeWorktreeIfLossless(
     error?: unknown,
     persist = true,
   ) => {
-    const cleanup = {
-      outcome,
-      at: Date.now(),
-      ...(error === undefined ? {} : { reason: truncateUtf16Safe(formatErrorMessage(error), 500) }),
-    };
+    const receipt = { outcome, at: Date.now() };
+    const cleanup =
+      error === undefined
+        ? receipt
+        : { ...receipt, reason: truncateUtf16Safe(formatErrorMessage(error), 500) };
     // Do not overwrite a winning removal or a restored lifecycle. Retention
     // records use caller authority, not the owner facts that just invalidated removal.
     if (persist) {
       await updateRegistryWorktree(
         env,
         id,
-        { runEndCleanup: cleanup },
+        { runEndCleanup: outcome === "failed" ? cleanup : receipt },
         {
           onlyIfLive: true,
           onlyIfActiveAt: record.lastActiveAt,

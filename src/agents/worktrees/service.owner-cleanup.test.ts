@@ -43,7 +43,9 @@ const key = "agent:main:conditional-cleanup";
 const day = 24 * 60 * 60 * 1000;
 const initialize = useManagedWorktreeTestRepository(async (repo) => {
   await fs.writeFile(path.join(repo, ".gitignore"), "ignored.txt\nnode_modules/\n");
-  await git(repo, "add", ".gitignore");
+  await fs.mkdir(path.join(repo, "excluded"));
+  await fs.writeFile(path.join(repo, "excluded", "tracked.txt"), "sparse fixture\n");
+  await git(repo, "add", ".gitignore", "excluded/tracked.txt");
   await git(repo, "commit", "-m", "ignore fixture files");
   await git(repo, "push", "origin", "main");
 });
@@ -140,7 +142,7 @@ it("retains ignored user files outside snapshot custody", async () => {
   await fs.writeFile(path.join(record.path, "ignored.txt"), "only copy\n");
   await expect(remove()).resolves.toBe(false);
   expect(await fs.readFile(path.join(record.path, "ignored.txt"), "utf8")).toBe("only copy\n");
-  expect(registry()?.runEndCleanup?.reason).toContain("ignored-files");
+  expect(registry()?.runEndCleanup?.outcome).toBe("retained-busy");
   await noPendingRemoval();
   await fs.unlink(path.join(record.path, "ignored.txt"));
   await expect(remove()).resolves.toBe(true);
@@ -152,7 +154,7 @@ it.each(["lossless", "custody"])(
     afterInspection(() => ownerEntry({ worktree: undefined }), kind);
     await expect(remove()).resolves.toBe(false);
     expect(registry()?.removedAt).toBeUndefined();
-    expect(registry()?.runEndCleanup?.reason).toContain("owner");
+    expect(registry()?.runEndCleanup?.outcome).toBe("retained-busy");
     await noPendingRemoval();
   },
 );
@@ -232,10 +234,7 @@ it.each(["nonterminal", "recent", "ended-recent", "missing", "unreadable", "work
       await updateRegistryWorktree(process.env, record.id, { lastActiveAt: cutoff + 1 });
     }
     await expect(remove()).resolves.toBe(false);
-    expect(registry()?.runEndCleanup).toMatchObject({
-      outcome: "retained-busy",
-      reason: expect.any(String),
-    });
+    expect(registry()?.runEndCleanup?.outcome).toBe("retained-busy");
     await noPendingRemoval();
   },
 );
@@ -249,13 +248,25 @@ it("enforces 24 hours and permits equality at an older cutoff", async () => {
   await expect(fs.stat(record.path)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it("removes an eligible sparse checkout with tracked directories absent", async () => {
+  await git(record.path, "sparse-checkout", "set", "--cone", "--sparse-index", "included");
+  expect(await git(record.path, "ls-files", "--error-unmatch", "excluded/tracked.txt")).toBe(
+    "excluded/tracked.txt",
+  );
+  await expect(fs.stat(path.join(record.path, "excluded"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  await expect(remove()).resolves.toBe(true);
+  await expect(fs.stat(record.path)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it.each(["before", "after"])("excludes run leases in both directions: %s claim", async (when) => {
   if (when === "before") {
     const lease = await acquireWorktreeRunLease(record.id, { env: process.env });
     try {
       await updateRegistryWorktree(process.env, record.id, { lastActiveAt: cutoff });
       await expect(remove()).resolves.toBe(false);
-      expect(registry()?.runEndCleanup?.reason).toContain("locked by live pid");
+      expect(registry()?.runEndCleanup?.outcome).toBe("retained-busy");
     } finally {
       await lease.release();
     }
@@ -352,6 +363,9 @@ it("returns structured retention then removal through the public RPC handler", a
     } as never);
     return respond.mock.calls[0];
   };
+  const previous = { outcome: "retained-dirty", at: cutoff } as const;
+  await updateRegistryWorktree(process.env, record.id, { runEndCleanup: previous });
+  expect(registry()?.runEndCleanup).toEqual(previous);
   await fs.writeFile(path.join(record.path, "ignored.txt"), "only copy");
   expect(await invoke()).toEqual([
     true,
@@ -365,6 +379,7 @@ it("returns structured retention then removal through the public RPC handler", a
     },
     undefined,
   ]);
+  expect(registry()?.runEndCleanup).toEqual({ outcome: "retained-busy", at: expect.any(Number) });
   await fs.unlink(path.join(record.path, "ignored.txt"));
   expect(await invoke()).toEqual([
     true,

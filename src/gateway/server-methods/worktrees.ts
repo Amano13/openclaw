@@ -71,8 +71,11 @@ function publicWorktreeRecord(
   return record;
 }
 
-function invalidParams(respond: Parameters<GatewayRequestHandlers[string]>[0]["respond"]): void {
-  respondError(respond, ErrorCodes.INVALID_REQUEST, "invalid worktrees parameters", {
+function invalidParams(
+  respond: Parameters<GatewayRequestHandlers[string]>[0]["respond"],
+  message = "invalid worktrees parameters",
+): void {
+  respondError(respond, ErrorCodes.INVALID_REQUEST, message, {
     details: { mutationAccepted: false },
   });
 }
@@ -304,12 +307,20 @@ export const worktreesHandlers: GatewayRequestHandlers = {
     const { respond } = opts;
     if (
       [params.force, params.ifLossless, params.exactState].filter(Boolean).length > 1 ||
-      (params.ifLossless && params.retryPreserved) ||
-      (params.ownerCleanup &&
-        (!params.ifLossless ||
-          params.ownerCleanup.terminalBefore > Date.now() - 24 * 60 * 60 * 1000))
+      (params.ifLossless && params.retryPreserved)
     ) {
       invalidParams(respond);
+      return;
+    }
+    if (params.ownerCleanup && !params.ifLossless) {
+      invalidParams(respond, "ownerCleanup requires ifLossless: true");
+      return;
+    }
+    if (
+      params.ownerCleanup &&
+      params.ownerCleanup.terminalBefore > Date.now() - 24 * 60 * 60 * 1000
+    ) {
+      invalidParams(respond, "ownerCleanup.terminalBefore must be at least 24 hours in the past");
       return;
     }
     const commitGuard = captureWorktreeMutationGuard(params.expectedOwnerId, opts);

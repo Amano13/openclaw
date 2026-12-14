@@ -12,7 +12,12 @@ import {
   readWorktreeSourceDependencies,
 } from "./eviction.runtime.js";
 import { readWorktreeCleanupFingerprint } from "./gc-fingerprint.runtime.js";
-import { splitNullBuffer, checkoutPathFromGitBytes, gitPathKey } from "./git-path-inventory.js";
+import {
+  checkoutPathFromGitBytes,
+  gitPathKey,
+  rawPathStat,
+  splitNullBuffer,
+} from "./git-path-inventory.js";
 import type {
   GitWorktreeOperation,
   GitWorktreeOperationResult,
@@ -120,8 +125,8 @@ async function inspectCleanup(
       }
     }
     for (const directory of directories.values()) {
-      const stat = await fs.lstat(checkoutPathFromGitBytes(input.checkoutPath, directory));
-      if (stat.isDirectory() && (stat.dev !== root.dev || (btrfs && stat.ino === 256))) {
+      const stat = await rawPathStat(checkoutPathFromGitBytes(input.checkoutPath, directory));
+      if (stat?.isDirectory() && (stat.dev !== root.dev || (btrfs && stat.ino === 256))) {
         return { retainedReason: "ignored-files" };
       }
     }
