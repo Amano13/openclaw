@@ -1,5 +1,4 @@
 import path from "node:path";
-import { root } from "@openclaw/fs-safe/root";
 import { listMemoryFiles } from "openclaw/plugin-sdk/memory-core-host-engine-fs";
 import { sha256Hex } from "openclaw/plugin-sdk/node-crypto-runtime";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
@@ -10,11 +9,15 @@ import {
 } from "../dreaming-state.js";
 import { SESSION_EVIDENCE_NAMESPACE, type SessionEvidence } from "../session-corpus-evidence.js";
 import { extractPromotionKeys } from "../short-term-promotion-memory-write.js";
-import { corpusLine, type RetiredFile } from "./doctor-retired-memory-files.js";
+import {
+  corpusLine,
+  type RetiredFile,
+  type MemoryNoteReader,
+} from "./doctor-retired-memory-files.js";
 
 export async function retainCorpusEvidence(
   workspaceDir: string,
-  rootReal: string,
+  notes: MemoryNoteReader,
   sources: readonly RetiredFile[],
 ) {
   const legacy = new Set<string>();
@@ -69,12 +72,6 @@ export async function retainCorpusEvidence(
       }
     }
   }
-  const notes = await root(rootReal, {
-    mkdir: false,
-    hardlinks: "allow",
-    symlinks: "reject",
-    maxBytes: Infinity,
-  });
   const retainedEntryKeys = new Set<string>();
   for (const file of await listMemoryFiles(
     workspaceDir,

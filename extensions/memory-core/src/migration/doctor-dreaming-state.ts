@@ -18,7 +18,11 @@ import {
 } from "../dreaming-state.js";
 import { memoryHostWorkspacePrefix } from "./doctor-host-event-sources.js";
 import { reportReview } from "./doctor-memory-reports.js";
-import { openWorkspace, retiredMemoryFiles } from "./doctor-retired-memory-files.js";
+import {
+  memoryNoteReader,
+  openWorkspace,
+  retiredMemoryFiles,
+} from "./doctor-retired-memory-files.js";
 import { isRetiredMemoryEvent } from "./retired-memory-events.js";
 
 const workspaceNamespaces = [
@@ -87,6 +91,7 @@ async function agentTargets(agentIds: string[], env: NodeJS.ProcessEnv) {
 async function workspacePlan(workspaceDir: string, agentIds: string[], { context, env }: Input) {
   const claims = new Set<string>();
   const files = await openWorkspace(workspaceDir);
+  const notes = files ? memoryNoteReader(files) : undefined;
   const sources = files ? await retiredMemoryFiles(files) : [];
   const corpusPaths = new Set(sources.filter((file) => file.corpus).map((file) => file.relative));
   const checkpoints = new Map<string, () => Promise<void>>();
@@ -195,8 +200,8 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
     );
     for (const { key, value } of retired) {
       rows.push(async () => {
-        if (files && isRecord(value) && typeof value.recordedAt === "number") {
-          await report.capture(files, value.event, value.recordedAt);
+        if (notes && isRecord(value) && typeof value.recordedAt === "number") {
+          await report.capture(notes, value.event, value.recordedAt);
         }
         await removeUnchanged(events, key, value);
       });
@@ -217,13 +222,13 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
     rows,
     sources,
     async apply() {
-      if (files) {
+      if (notes) {
         if (corpusPaths.size) {
           configureMemoryCoreState(context.openPluginStateKeyedStore);
           const { retainCorpusEvidence } = await import("./doctor-corpus-evidence.js");
           const retainedEntryKeys = await retainCorpusEvidence(
             workspaceDir,
-            files.rootReal,
+            await notes(),
             sources,
           );
           if (targets.length && claims.size) {
@@ -252,7 +257,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
           }
           for (const event of source.events ?? []) {
             if (isRecord(event) && typeof event.timestamp === "string") {
-              await report.capture(files, event, Date.parse(event.timestamp));
+              await report.capture(notes, event, Date.parse(event.timestamp));
             }
           }
           await checkpoints.get(source.relative)?.();

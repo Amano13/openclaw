@@ -41,6 +41,8 @@ it.each(["keep", "export", "discard"] as const)(
       const daily =
         "user data\n\n## Light Sleep\n<!-- openclaw:dreaming:light:start -->\n- generated\n<!-- openclaw:dreaming:light:end -->\n";
       await fs.writeFile(inlinePath, daily);
+      const copy = path.join(state.root, "daily-copy.md");
+      await fs.link(inlinePath, copy);
       await fs.writeFile(reportPath, content);
       await appendMemoryHostEvent(workspace, {
         type: "memory.dream.completed",
@@ -63,6 +65,9 @@ it.each(["keep", "export", "discard"] as const)(
       await maybeRepairMemoryRecallHealth({ cfg, prompter });
       await maybeRepairMemoryRecallHealth({ cfg, prompter });
       expect(select).toHaveBeenCalledOnce();
+      expect(await fs.readFile(copy, "utf8")).toBe(daily);
+      expect((await fs.stat(inlinePath)).nlink).toBe(2);
+      expect((await memoryOwner(state.env).plan(cfg)).preview).toEqual([]);
       expect(await fs.readFile(reportPath, "utf8").catch(() => null)).toBe(
         choice === "keep" ? content : null,
       );
@@ -98,29 +103,43 @@ it("preserves edited and uncorroborated reports even with unchanged timestamps",
       "## Light Sleep\n<!-- openclaw:dreaming:light:start -->\n- generated\n<!-- openclaw:dreaming:light:end -->\n",
     );
     const mtime = (await fs.stat(reportPath)).mtime;
-    await appendMemoryHostEvent(workspace, {
-      type: "memory.dream.completed",
-      timestamp: new Date().toISOString(),
-      outcome: "completed",
-      phase: "light",
-      lineCount: 1,
-      storageMode: "both",
-      reportPath,
-      inlinePath,
-    });
     const prompter = createDoctorPrompterFixture(true, true);
     const select = vi.spyOn(prompter, "selectRuntimeRepair").mockResolvedValue("discard");
-    for (const content of [original + "My note\n", "# Light Sleep\n\n- my edit\n", original]) {
-      if (content === original) {
+    const copy = path.join(state.root, "linked-report.md");
+    for (const { content, scenario } of [
+      { content: original + "My note\n", scenario: "appended" },
+      { content: "# Light Sleep\n\n- my edit\n", scenario: "edited" },
+      { content: original, scenario: "linked" },
+      { content: original, scenario: "missing-daily" },
+    ]) {
+      if (scenario === "missing-daily") {
         await fs.unlink(inlinePath);
+      } else if (scenario === "linked") {
+        await fs.link(reportPath, copy);
       }
       await fs.writeFile(reportPath, content);
       await fs.utimes(reportPath, mtime, mtime);
+      await appendMemoryHostEvent(workspace, {
+        type: "memory.dream.completed",
+        timestamp: new Date().toISOString(),
+        outcome: "completed",
+        phase: "light",
+        lineCount: 1,
+        storageMode: "both",
+        reportPath,
+        inlinePath,
+      });
+
       await (await memoryOwner(state.env).plan({ agents: { defaults: { workspace } } })).apply();
       await maybeRepairMemoryRecallHealth({
         cfg: { agents: { defaults: { workspace } } },
         prompter,
       });
+      if (scenario === "linked") {
+        expect((await fs.stat(copy)).nlink).toBe(2);
+        expect(await fs.readFile(copy, "utf8")).toBe(original);
+        await fs.unlink(copy);
+      }
       expect(select).not.toHaveBeenCalled();
       expect(await fs.readFile(reportPath, "utf8")).toBe(content);
     }

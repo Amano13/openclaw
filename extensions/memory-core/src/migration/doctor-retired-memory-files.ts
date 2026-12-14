@@ -8,6 +8,17 @@ import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { isRetiredMemoryEvent } from "./retired-memory-events.js";
 
 export type WorkspaceRoot = Awaited<ReturnType<typeof root>>;
+export type MemoryNoteReader = Pick<WorkspaceRoot, "read" | "readText">;
+export function memoryNoteReader(files: WorkspaceRoot) {
+  let reader: Promise<MemoryNoteReader> | undefined;
+  return () =>
+    (reader ??= root(files.rootReal, {
+      mkdir: false,
+      hardlinks: "allow",
+      symlinks: "reject",
+      maxBytes: Infinity,
+    }));
+}
 export type RetiredFile = {
   relative: string;
   remove: () => Promise<void>;

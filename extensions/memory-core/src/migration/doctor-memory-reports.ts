@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
-import type { root } from "openclaw/plugin-sdk/memory-core-host-engine-fs";
 import type { PluginDoctorStateMigrationContext } from "openclaw/plugin-sdk/runtime-doctor-migrations";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { memoryCoreWorkspaceStateKey } from "../dreaming-state.js";
+import type { MemoryNoteReader } from "./doctor-retired-memory-files.js";
 
 function missing(error: unknown) {
-  if (["ENOENT", "not-found"].includes(extractErrorCode(error) ?? "")) {
+  if (
+    ["ENOENT", "not-found", "symlink", "not-file", "ENOTDIR"].includes(
+      extractErrorCode(error) ?? "",
+    )
+  ) {
     return undefined;
   }
   throw error;
@@ -23,7 +27,7 @@ export function reportReview(workspaceDir: string, context: PluginDoctorStateMig
   });
   const prefix = `${memoryCoreWorkspaceStateKey(workspaceDir)}:`;
   return {
-    async capture(files: Awaited<ReturnType<typeof root>>, event: unknown, recordedAt: number) {
+    async capture(notes: () => Promise<MemoryNoteReader>, event: unknown, recordedAt: number) {
       if (
         !isRecord(event) ||
         event.type !== "memory.dream.completed" ||
@@ -44,8 +48,9 @@ export function reportReview(workspaceDir: string, context: PluginDoctorStateMig
       ) {
         return;
       }
+      const files = await notes();
       const file = await files.read(relative).catch(missing);
-      if (!file || file.stat.mtimeMs >= recordedAt + 1) {
+      if (!file || file.stat.nlink !== 1 || file.stat.mtimeMs >= recordedAt + 1) {
         return;
       }
       const daily = await files.readText(`memory/${name}`).catch(missing);
