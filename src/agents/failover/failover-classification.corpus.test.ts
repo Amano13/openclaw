@@ -88,6 +88,18 @@ it.each([
 
 it.each([
   ["rate limit", "rate_limit"],
+  ["Rate limit has been exceeded.", "rate_limit"],
+  ["Failed to load rate limiting configuration.", null],
+  ["Failed to load tokens per minute configuration.", null],
+  ["Rate limit: invalid configuration", null],
+  ["Rate limit (RPM) exceeded", "rate_limit"],
+  ["Rate limit: exceeded", "rate_limit"],
+  ["TPM", "rate_limit"],
+  ["Usage limit has been reached.", "rate_limit"],
+  ["You have exceeded your tokens per day limit.", "rate_limit"],
+  ["TPM limit exceeded", "rate_limit"],
+  ["Failed to load TPM configuration.", null],
+  ["Failed to load usage limit configuration.", null],
   ["Rate limit of 10 requests per second exceeded", "rate_limit"],
   ["Failed to load rate limit of 10 requests per second configuration.", null],
   ["rate_limit_error", "rate_limit"],

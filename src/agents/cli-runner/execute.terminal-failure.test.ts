@@ -21,15 +21,11 @@ it.each(
       limited: true,
       resetAfterMs: 2_000,
     },
-    { mode, errorText: "Rate limit has been exceeded.", limited: true },
-    { mode, errorText: "Rate limit of 10 requests per second exceeded", limited: true },
-    { mode, errorText: "Failed to load rate limiting configuration.", limited: false },
     {
       mode,
       errorText: "Failed to load rate limit configuration. Please try again in 2s.",
       limited: false,
     },
-    { mode, errorText: "Failed to load rate limit configuration", limited: false },
   ]),
 )(
   "only activates a manual backup for a rate limit on $mode: $errorText",
