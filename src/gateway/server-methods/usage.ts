@@ -145,14 +145,15 @@ export const usageHandlers: GatewayRequestHandlers = {
     }
 
     const activity = params.projection === "activity";
-    const activityKey = activity ? normalizeOptionalString(params.creatorKey) : undefined;
-    if (activity && !activityKey) {
+    const creatorKey = normalizeOptionalString(params.creatorKey);
+    if (activity && !creatorKey) {
       respondError(respond, ErrorCodes.INVALID_REQUEST, "Activity requires a creatorKey");
       return "settled";
     }
     const p: typeof params = activity
       ? {
           projection: "overview" as const,
+          creatorKey,
           agentId: params.agentId,
           agentScope: params.agentScope,
           startDate: params.startDate,
@@ -165,9 +166,7 @@ export const usageHandlers: GatewayRequestHandlers = {
         }
       : params;
     if (activity) {
-      const unsupported = Object.keys(params).find(
-        (key) => key !== "creatorKey" && !Object.hasOwn(p, key),
-      );
+      const unsupported = Object.keys(params).find((key) => !Object.hasOwn(p, key));
       if (unsupported) {
         respondError(
           respond,
@@ -244,7 +243,6 @@ export const usageHandlers: GatewayRequestHandlers = {
     const includeAllContext = extractQueryTerms(overviewOptions?.query ?? "").some(
       (term) => term.key?.toLowerCase() === "has" && term.value.toLowerCase() === "context",
     );
-    const creatorKey = normalizeOptionalString(p.creatorKey);
     const specificKey = normalizeOptionalString(p.key) ?? null;
     const requestedAgentId = normalizeOptionalString(p.agentId);
     const requestedAllAgents = p.agentScope === "all";
@@ -991,14 +989,14 @@ export const usageHandlers: GatewayRequestHandlers = {
       };
       respond(
         true,
-        activityKey
+        activity
           ? ({
               updatedAt: report.updatedAt,
               startDate: report.startDate,
               endDate: report.endDate,
               aggregates: {
                 byCreator: report.aggregates.byCreator?.filter(
-                  (creator) => creator.key === activityKey,
+                  (creator) => creator.key === creatorKey,
                 ),
               },
               cacheStatus: report.cacheStatus,

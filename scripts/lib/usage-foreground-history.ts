@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { gatewayOriginScope } from "@openclaw/gateway-client/browser";
 import { generateStoredDeviceIdentity } from "../../src/infra/device-identity-store.ts";
 import { acquireGatewayTestClient } from "../../test/helpers/gateway-client.ts";
@@ -123,6 +124,17 @@ export async function openForegroundHistory(port: number, token: string) {
   }
 
   return {
+    async burst() {
+      const start = performance.now();
+      const offset = slots.length;
+      await Promise.all(
+        [75, 225, 375, 525].map(async (ms, slot) => {
+          await delay(ms);
+          await read(slot, start + ms);
+        }),
+      );
+      return slots.slice(offset);
+    },
     arm() {
       armed = true;
     },

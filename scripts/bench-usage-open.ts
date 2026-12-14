@@ -11,7 +11,7 @@ import { chromium, type JSHandle, type Page } from "playwright";
 import { acquireGatewayE2ePortBlock } from "../src/gateway/test-helpers.listener.ts";
 import { createRedactingStreamWriter } from "../src/logging/redacting-stream.ts";
 import { CONTROL_UI_TOKEN_SESSION_KEY_PREFIX } from "../src/shared/control-ui-storage.ts";
-import type { SessionsUsageResult } from "../src/shared/usage-types.ts";
+import type { ActivityUsageResult, SessionsUsageResult } from "../src/shared/usage-types.ts";
 import { formatCompactTokenCount } from "../ui/src/lib/format.ts";
 import { periodDates, usageCurve } from "../ui/src/pages/activity/person-usage.ts";
 import { createControlUiE2eArtifactDir } from "../ui/src/test-helpers/control-ui-e2e-artifacts.ts";
@@ -42,6 +42,7 @@ const { values } = parseArgs({
     sessions: { type: "string", default: "6000" },
     seed: { type: "boolean" },
     activity: { type: "boolean" },
+    "activity-chat": { type: "boolean" },
     unprojected: { type: "boolean" },
     screenshots: { type: "boolean" },
     "deadline-ms": { type: "string", default: "90000" },
@@ -50,6 +51,7 @@ const { values } = parseArgs({
   },
 });
 assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, "UTC", "Set TZ=UTC");
+assert(!values["activity-chat"] || values.activity, "--activity-chat requires --activity");
 assert(values.fixture, "--fixture required");
 assert(
   !values.activity || (!values.preset && !values["foreground-history"] && !values.unprojected),
@@ -127,6 +129,7 @@ type WireResponse = {
   bytes: number;
   error?: string;
   usage?: ReturnType<typeof projectResponse>;
+  activity?: ActivityUsageResult;
 };
 function projectResponse(result: SessionsUsageResult) {
   const totals = result.totals;
@@ -194,6 +197,9 @@ function watchWire(page: Page, token: string, onResponse?: (response: WireRespon
           ok: frame.ok === true,
           bytes: Buffer.byteLength(payload),
           ...(!frame.ok ? { error: sanitize(frame.error?.message) } : {}),
+          ...(values.activity && request.method === "sessions.usage" && frame.ok
+            ? { activity: frame.payload }
+            : {}),
           ...(!values.activity && request.method === "sessions.usage" && frame.ok
             ? { usage: projectResponse(frame.payload) }
             : {}),
@@ -432,9 +438,11 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
       sevenDay.tokens += bill.tokens;
     }
   }
-  const historyDiagnostic = values["foreground-history"]
-    ? await import("./lib/usage-foreground-history.ts")
-    : undefined;
+  const historyModule =
+    values["foreground-history"] || values["activity-chat"]
+      ? await import("./lib/usage-foreground-history.ts")
+      : undefined;
+  const historyDiagnostic = values["foreground-history"] ? historyModule : undefined;
   if (historyDiagnostic) {
     assert(
       truth.selectedRows[historyDiagnostic.FOREGROUND_HISTORY.sessionKey],
@@ -661,8 +669,8 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
       });
       page = await context.newPage();
       page.setDefaultTimeout(12_000);
-      if (historyDiagnostic) {
-        history = await historyDiagnostic.openForegroundHistory(port, token);
+      if (historyModule) {
+        history = await historyModule.openForegroundHistory(port, token);
       }
       wire = watchWire(
         page,
@@ -707,6 +715,7 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
         const calendar = Date.parse(`${truth.endDate}T12:00:00Z`);
         await page.clock.setFixedTime(calendar);
         await page.goto(origin + "/activity");
+        let activity: ActivityUsageResult | undefined;
         for (const [phase, person, days] of [
           ["cold", 0, 30],
           ["period7", 0, 7],
@@ -740,7 +749,8 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
           const daily = dates.map((date) => ({
             date,
             absent: false,
-            sessions: 0,
+            sessions: new Set(bills.filter((bill) => bill.day === date).map((bill) => bill.key))
+              .size,
             tokens: bills
               .filter((bill) => bill.day === date)
               .reduce((sum, bill) => sum + bill.tokens, 0),
@@ -795,15 +805,16 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
             { line, summary, timeout },
           );
           await button.click();
+          const reads = !period ? history?.burst() : undefined;
           const firstTrustedMs = await observer.evaluate((watch) => watch.result);
           await observer.dispose();
-          assert(firstTrustedMs !== null, `Chart did not settle: ${summary}`);
+          const chats = await reads;
           const gatewayCpu = measureGatewayCpuUsage(cpu, await readGatewayCpuUsage(child));
           const reports: WireResponse[] = wire.responses
             .slice(start)
             .filter((response) => response.method === "sessions.usage");
-          assert(reports.every((report) => report.ok));
           results.push({
+            chats,
             phase,
             firstTrustedMs,
             tokens,
@@ -812,6 +823,35 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
             reports,
             load: os.loadavg(),
           });
+          assert(firstTrustedMs !== null, `Chart did not settle: ${summary}`);
+          assert(chats?.every((slot) => slot.kind === "ok") ?? true, "Chat history failed");
+          assert(reports.every((report) => report.ok));
+          if (period) {
+            assert.equal(reports.length, 0);
+          } else {
+            activity = reports.at(-1)?.activity;
+          }
+          assert(activity && !activity.partial && activity.cacheStatus?.status === "fresh");
+          const creators = activity.aggregates.byCreator;
+          assert.equal(creators?.length, 1);
+          const creator = creators?.[0];
+          assert(creator && creator.key === JSON.stringify(["profile", profiles[person]]));
+          const groups = creator.sessionActivity;
+          const count = (range: string[]) =>
+            groups.reduce(
+              (n, group) =>
+                n + (group.dates.some((date) => range.includes(date)) ? group.sessionCount : 0),
+              0,
+            );
+          assert.equal(count(dates), sessions);
+          for (const day of daily) {
+            assert.equal(count([day.date]), day.sessions, day.date);
+            assert.equal(
+              creator.daily.find((entry) => entry.date === day.date)?.totalTokens ?? 0,
+              day.tokens,
+              day.date,
+            );
+          }
           if (values.screenshots && index === 0 && phase === "cold") {
             await page
               .locator(".activity-profile__usage")
@@ -1067,7 +1107,7 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
       }
     } catch (error) {
       const message = String(error).replaceAll(token, "[fixture token]");
-      if (history && !historyPairs[index]?.[item.role]) {
+      if (historyDiagnostic && history && !historyPairs[index]?.[item.role]) {
         await retainHistoryWindow(history);
       }
       const frames = await page

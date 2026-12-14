@@ -467,7 +467,7 @@ function readUsageOverviewSqlInDatabase(
       dropped.add(rowId);
       continue;
     }
-    if (!entry) {
+    if (!entry || params.page.creatorsOnly) {
       rowAttributes.push(`${rowId}:${updatedAt}::${creatorId}`);
       continue;
     }
@@ -520,12 +520,12 @@ function readUsageOverviewSqlInDatabase(
     }
     return rowId;
   };
-  const memberRowIds = new Set(memberRows.values());
+  const memberRowIds = params.page.creatorsOnly ? undefined : new Set(memberRows.values());
   const keptMembers: string[] = [];
   for (const [index, source] of keptSources.entries()) {
     const rowId = keptSourceRows[index] === undefined ? keptRow(source) : keptSourceRows[index];
     if (rowId !== null) {
-      memberRowIds.add(rowId);
+      memberRowIds?.add(rowId);
       if (!dropped.has(rowId)) {
         keptMembers.push(`${rowId}:${source.source_id}`);
       }
@@ -538,14 +538,14 @@ function readUsageOverviewSqlInDatabase(
         ? keptRow({ created_actor_type: null, created_actor_id: null, private: 1 })
         : fileRows[index];
     if (rowId !== null) {
-      memberRowIds.add(rowId);
+      memberRowIds?.add(rowId);
       if (!dropped.has(rowId)) {
         fileMembers.push(`${rowId}:${Math.trunc(file.mtimeMs)}:${index}:${file.rollupKey}`);
       }
     }
   }
   const options = new Map<number, { sessions: number; latest: number }>();
-  for (const rowId of memberRowIds) {
+  for (const rowId of memberRowIds ?? []) {
     const creatorId = rowCreators[rowId]!;
     const option = options.get(creatorId) ?? { sessions: 0, latest: 0 };
     option.sessions += 1;
