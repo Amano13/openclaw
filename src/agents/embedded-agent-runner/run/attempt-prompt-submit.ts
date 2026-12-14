@@ -20,6 +20,7 @@ import type { FixedRequestTokenPressure } from "../../sessions/context-token-pre
 import type { AgentSession } from "../../sessions/index.js";
 import { withSessionManagerWrite } from "../../sessions/session-manager-write-admission.js";
 import { TOOL_FAILURE_INSTRUCTION } from "../../tool-outcome-instructions.js";
+import { assertDictationRoute } from "../dictation.js";
 import {
   declarePromptHistoryRewrite,
   recordAggregateTruncation,
@@ -182,6 +183,9 @@ export async function submitEmbeddedAttemptPrompt(input: {
           await input.persistToolResultProjections();
           assertRequestCurrent();
           const foregroundRequest = captureCurrentPromptForModel && !activeSession.isCompacting;
+          if (foregroundRequest) {
+            assertDictationRoute(recording, model);
+          }
           const afterRepetition =
             !attemptDispatched && attempt.afterRepetition && attempt.skipPreparedUserTurnMessage;
           const requestContext =
@@ -251,9 +255,6 @@ export async function submitEmbeddedAttemptPrompt(input: {
           }
           if (!foregroundRequest || !recording?.take) {
             return baseStreamFn(model, requestContext, options);
-          }
-          if (model.params?.dictationAudio !== true) {
-            throw new Error("This model cannot receive dictation audio. Send again as text.");
           }
           const key = (userTurnRecorder?.getPersistedMessage?.() ?? userTurnRecorder?.message)
             ?.idempotencyKey;

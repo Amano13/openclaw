@@ -580,9 +580,7 @@ export async function executePreparedReplyRun(
       provider,
       model,
       requestedRouteResolution,
-      modelSelectionLocked:
-        Boolean(opts?.takeDictationAudio) ||
-        preparedSessionState.sessionEntry?.modelSelectionLocked === true,
+      modelSelectionLocked: preparedSessionState.sessionEntry?.modelSelectionLocked === true,
       hasSessionModelOverride: runHasSessionModelOverride,
       modelOverrideSource: runHasSessionModelOverride ? runModelOverrideSource : undefined,
       hasAutoFallbackProvenance: runHasAutoFallbackProvenance || undefined,
