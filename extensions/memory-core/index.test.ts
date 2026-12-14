@@ -341,21 +341,33 @@ describe("memory-core plugin runtime registration", () => {
     ]);
   });
 
-  it.each(["honcho", "none"])(
-    "starts configured indexes only for the selected memory slot: %s",
-    async (owner) => {
-      markMemoryIndexingLive("main");
-      markMemoryIndexingLive("research");
-      const config = indexConfig(owner);
-      const { tools, services, backgroundTasks, context } = captureCapability({ config });
-      for (const service of services) {
-        await service.start(context);
-      }
-      await Promise.all(backgroundTasks);
-      expect(getMemorySearchManagerMock).not.toHaveBeenCalled();
-      expect(tools.flatMap(([, options]) => options?.names ?? [])).toEqual(["intent"]);
-    },
-  );
+  it("keeps manual imports without contributing services or memory tools to Knowledge", () => {
+    const registerGatewayMethod = vi.fn<OpenClawPluginApi["registerGatewayMethod"]>();
+    const registerCli = vi.fn();
+    const unexpected = () => {
+      throw new Error("unexpected non-owner registration");
+    };
+    plugin.register(
+      createTestPluginApi({
+        id: "memory-core",
+        runtime: hostRuntime,
+        config: indexConfig("knowledge"),
+        registerGatewayMethod,
+        registerCli,
+        registerService: unexpected,
+        registerTool: unexpected,
+        registerMemoryCapability: unexpected,
+        on: unexpected,
+      }),
+    );
+    expect(registerGatewayMethod.mock.calls.map(([name]) => name).toSorted()).toEqual(
+      ["apply", "preview", "rollback"].flatMap((operation) => [
+        `memory.sessionBackfill.${operation}`,
+        `memory.sessionBackfill.${operation}.markdown.owner`,
+      ]),
+    );
+    expect(registerCli).toHaveBeenCalledOnce();
+  });
 
   it.each([
     { cleanupOwner: "stop", cleanupFails: false },

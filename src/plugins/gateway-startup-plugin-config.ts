@@ -31,6 +31,7 @@ import type {
 } from "./installed-plugin-index-types.js";
 import type { PluginManifestRecord } from "./manifest-registry.js";
 import { normalizePluginPolicyId } from "./plugin-policy-id.js";
+import { providesWorkspaceMemoryImports } from "./slots.js";
 
 export function readStartupBundledDiscoveryMode(
   config: OpenClawConfig,
@@ -118,6 +119,11 @@ export function shouldConsiderForGatewayStartup(params: {
     params.contextEngineSlotStartupPluginId === params.plugin.pluginId ||
     (params.plugin.startup.memory &&
       (params.memorySlotStartupPluginId === params.plugin.pluginId ||
+        providesWorkspaceMemoryImports(
+          params.plugin.origin,
+          params.plugin.pluginId,
+          params.memorySlotStartupPluginId,
+        ) ||
         params.memoryBackendStartupPolicyIds?.has(
           normalizePluginPolicyId(params.plugin.pluginId),
         ) === true))

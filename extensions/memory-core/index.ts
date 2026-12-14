@@ -226,7 +226,13 @@ export default definePluginEntry({
       runInBackgroundContext: api.lifecycle.runInBackgroundContext,
     } satisfies MemoryCoreRuntimeHost;
     configureMemoryCoreState(openKeyedStore);
-    const memorySlotSelected = normalizePluginsConfig(api.config.plugins).slots.memory === api.id;
+    if (api.registrationMode !== "memory-backend") {
+      registerSessionBackfillGatewayMethods(api);
+      registerMemoryCoreCli(api, host);
+      if (normalizePluginsConfig(api.config.plugins).slots.memory !== api.id) {
+        return;
+      }
+    }
     const memoryRuntime = createLazyMemoryRuntime(host);
     let indexStartup: Promise<void> | undefined;
     const stopIndex = async (close: () => Promise<void> | undefined) => {
@@ -257,35 +263,37 @@ export default definePluginEntry({
         }
       });
     });
-    if (memorySlotSelected) {
-      api.registerService({
-        id: "memory-core-index",
-        reload: { configPrefixes: ["memory.search", "agents", "models.providers"] },
-        start({ config, logger }) {
-          const agentIds = retainMemoryIndexingAgents(listAgentIds(config));
-          if (agentIds.length === 0) {
-            return;
-          }
-          const activate = async () => {
-            await Promise.all(
-              agentIds.map(async (agentId) => {
-                const { error } = await memoryRuntime
-                  .getMemorySearchManager({ cfg: config, agentId })
-                  .catch((cause: unknown) => ({ error: String(cause) }));
-                if (error) {
-                  logger.warn(`memory-core: index startup failed for ${agentId}: ${error}`);
-                }
-              }),
-            );
-          };
-          indexStartup = api.lifecycle.runInBackgroundContext
-            ? api.lifecycle.runInBackgroundContext(activate)
-            : activate();
-          void indexStartup.catch(() => {});
-        },
-        stop: () => stopIndex(() => memoryRuntime.closeAllMemorySearchManagers?.()),
-      });
+    if (api.registrationMode === "memory-backend") {
+      api.registerMemoryCapability({ runtime: memoryRuntime });
+      return;
     }
+    api.registerService({
+      id: "memory-core-index",
+      reload: { configPrefixes: ["memory.search", "agents", "models.providers"] },
+      start({ config, logger }) {
+        const agentIds = retainMemoryIndexingAgents(listAgentIds(config));
+        if (agentIds.length === 0) {
+          return;
+        }
+        const activate = async () => {
+          await Promise.all(
+            agentIds.map(async (agentId) => {
+              const { error } = await memoryRuntime
+                .getMemorySearchManager({ cfg: config, agentId })
+                .catch((cause: unknown) => ({ error: String(cause) }));
+              if (error) {
+                logger.warn(`memory-core: index startup failed for ${agentId}: ${error}`);
+              }
+            }),
+          );
+        };
+        indexStartup = api.lifecycle.runInBackgroundContext
+          ? api.lifecycle.runInBackgroundContext(activate)
+          : activate();
+        void indexStartup.catch(() => {});
+      },
+      stop: () => stopIndex(() => memoryRuntime.closeAllMemorySearchManagers?.()),
+    });
     let stopIntentMaintenance: (() => void) | undefined;
     api.registerService({
       apiVersion: 2,
@@ -304,7 +312,6 @@ export default definePluginEntry({
         stopIntentMaintenance = undefined;
       },
     });
-    registerSessionBackfillGatewayMethods(api);
     api.registerMemoryCapability({
       recallToolNames: ["memory_search", "memory_get"],
       deterministicRecallToolName: "memory_search",
@@ -337,21 +344,19 @@ export default definePluginEntry({
       },
     });
 
-    if (memorySlotSelected) {
-      for (const contract of [MEMORY_SEARCH_TOOL_CONTRACT, MEMORY_GET_TOOL_CONTRACT]) {
-        api.registerTool(
-          (ctx) =>
-            createLazyMemoryTool({
-              options: resolveMemoryToolOptions(ctx, host),
-              contract,
-              load: (module, options) =>
-                contract.name === "memory_search"
-                  ? module.createMemorySearchTool(options)
-                  : module.createMemoryGetTool(options),
-            }),
-          { names: [contract.name], workspaceAccess: "execute" },
-        );
-      }
+    for (const contract of [MEMORY_SEARCH_TOOL_CONTRACT, MEMORY_GET_TOOL_CONTRACT]) {
+      api.registerTool(
+        (ctx) =>
+          createLazyMemoryTool({
+            options: resolveMemoryToolOptions(ctx, host),
+            contract,
+            load: (module, options) =>
+              contract.name === "memory_search"
+                ? module.createMemorySearchTool(options)
+                : module.createMemoryGetTool(options),
+          }),
+        { names: [contract.name], workspaceAccess: "execute" },
+      );
     }
 
     api.registerTool(
@@ -407,7 +412,5 @@ export default definePluginEntry({
         return undefined;
       }
     });
-
-    registerMemoryCoreCli(api, host);
   },
 });

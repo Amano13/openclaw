@@ -12,6 +12,7 @@ import {
   resolvePluginCandidateInstallOwner,
 } from "./candidate-install-owner.js";
 import { capabilityCatalogFamilies, resolvePluginCapabilityCatalog } from "./capability-catalog.js";
+import { resolveMemorySlotDecision } from "./config-state.js";
 import {
   PluginDashboardDeclarationError,
   registerPluginDashboardCapabilities,
@@ -20,10 +21,7 @@ import type { PluginCandidate } from "./discovery.js";
 import { shouldRejectHardlinkedPluginFiles } from "./hardlink-policy.js";
 import { loadSetupRuntimeChannelCandidate } from "./loader-channel-runtime.js";
 import type { PluginLoadCacheContext } from "./loader-load-context.js";
-import {
-  type PluginLoadLoopState,
-  resolveLoopMemorySlotDecision,
-} from "./loader-load-loop-state.js";
+import type { PluginLoadLoopState } from "./loader-load-loop-state.js";
 import {
   formatBundledChannelWrongLoaderError,
   type PluginModuleLoader,
@@ -270,7 +268,14 @@ export function* loadRuntimePluginCandidate(params: {
     state.memoryBackendsRequested,
   );
   const memoryDecisionFor = (kind: PluginRecord["kind"]) =>
-    resolveLoopMemorySlotDecision(state, record.id, memorySlot, kind);
+    resolveMemorySlotDecision({
+      origin: candidate.origin,
+      id: record.id,
+      slot: memorySlot,
+      kind,
+      asBackend,
+      selectedId: state.selectedMemoryPluginId,
+    });
   if (
     registrationPlan.runRuntimeCapabilityPolicy &&
     candidate.origin === "bundled" &&

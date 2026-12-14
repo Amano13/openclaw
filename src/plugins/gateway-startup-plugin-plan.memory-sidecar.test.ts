@@ -43,3 +43,24 @@ it.each([
     ).toEqual(expected);
   },
 );
+
+it.each([
+  { policy: {}, imports: true },
+  { policy: { allow: ["knowledge", "memory-core"] }, imports: true },
+  { policy: { allow: ["knowledge"] }, imports: false },
+  { policy: { deny: ["memory-core"] }, imports: false },
+  { policy: { entries: { "memory-core": { enabled: false } } }, imports: false },
+])("respects workspace import policy with Knowledge selected: $policy", ({ policy, imports }) => {
+  const manifestRegistry = {
+    plugins: ["knowledge", "memory-core"].map((id) =>
+      createPluginManifestRecordFixture({ id, kind: "memory", origin: "bundled" }),
+    ),
+    diagnostics: [],
+  };
+  const index = createInstalledPluginIndexFixture(manifestRegistry);
+  const config = { plugins: { slots: { memory: "knowledge" }, ...policy } };
+  expect(
+    resolveGatewayStartupPluginPlanFromRegistry({ config, env: {}, index, manifestRegistry })
+      .pluginIds,
+  ).toEqual(imports ? ["knowledge", "memory-core"] : ["knowledge"]);
+});
