@@ -24,6 +24,28 @@ export function referencesSession(
 export const PROMOTION_MARKER = /^\s*<!--\s*openclaw-memory-promotion:([^\n]*?)\s*-->\s*$/u;
 const LINEAGE_MARKER = /^\s*<!--\s*openclaw-memory-lineage:[^\n]*?-->\s*$/u;
 
+const IMPORT_MARKER = /(?:^|\s)<!-- openclaw:session-import:([^:\s]+):([^:\s]+):[\w-]{43} -->\s*$/u;
+
+function importedItem(lines: string[], start: number) {
+  let end = start;
+  const first = lines[start] ?? "";
+  let marker = IMPORT_MARKER.exec(first);
+  if (!marker && /^\s*[-*+]\s+\[[^\]\s]+\/sessions\/[^\]]+#L\d+\]/u.test(first)) {
+    while (end + 1 < lines.length) {
+      const next = lines[end + 1] ?? "";
+      if (/^\s*(?:$|(?:[-*+]|\d+[.)]|#{1,6})\s)/u.test(next)) {
+        break;
+      }
+      end++;
+      marker = IMPORT_MARKER.exec(next);
+      if (marker) {
+        break;
+      }
+    }
+  }
+  return marker ? { agentId: marker[1], sessionId: marker[2]!, end } : undefined;
+}
+
 export function scrubMemoryContent(params: {
   content: string;
   entryKeys: ReadonlySet<string>;
@@ -51,14 +73,15 @@ export function scrubMemoryContent(params: {
       index = start - 1;
       continue;
     }
-    const imported = / <!-- openclaw:session-import:([^:\s]+):([^:\s]+):[\w-]{43} -->\s*$/u.exec(
-      lines[index] ?? "",
-    );
+    const imported = importedItem(lines, index);
     if (imported) {
-      if (imported[1] === params.agentId && params.sessionIds.has(imported[2]!)) {
-        lines.splice(index, 1);
-        removedLines++;
+      if (imported.agentId === params.agentId && params.sessionIds.has(imported.sessionId)) {
+        const count = imported.end - index + 1;
+        lines.splice(index, count);
+        removedLines += count;
         index--;
+      } else {
+        index = imported.end;
       }
       continue;
     }

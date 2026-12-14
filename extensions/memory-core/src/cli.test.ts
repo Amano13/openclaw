@@ -424,7 +424,9 @@ it("drains admitted session backfill in one apply command before preview", async
   mockWorkspace(workspaceDir);
   const applyJson = spyRuntimeJson(defaultRuntime);
   await run("session-backfill --agent main --limit-days 1 --apply --json");
+  const legacyCounters = { rem: false, writtenDiaryEntries: 0, replacedDiaryEntries: 0 };
   expect(jsonValue(applyJson)).toMatchObject({
+    ...legacyCounters,
     batchCount: 3,
     candidateCount: 3,
     batches: [{ candidates: 1 }, { candidates: 1 }, { candidates: 1 }],
@@ -433,6 +435,7 @@ it("drains admitted session backfill in one apply command before preview", async
   applyJson.mockClear();
   await run("session-backfill --agent main --limit-days 1 --json");
   expect(jsonValue(applyJson)).toMatchObject({
+    ...legacyCounters,
     candidateCount: 0,
   });
 });
@@ -468,7 +471,7 @@ it("allows local session rollback with an empty archive list and a limit", async
   await runMemorySessionBackfill({ rollback: true, archiveFiles: [], limitDays: 1, json: true });
 
   expect(jsonValue(json)).toMatchObject({
-    rollback: { removedStagedEntries: 0 },
+    rollback: { removedStagedEntries: 0, removedDiaryEntries: 0 },
   });
 });
 

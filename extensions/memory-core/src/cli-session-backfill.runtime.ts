@@ -53,7 +53,13 @@ export function printSessionBackfillResult(
   opts: Pick<MemorySessionBackfillOptions, "json">,
 ) {
   if (opts.json) {
-    defaultRuntime.writeJson(result);
+    defaultRuntime.writeJson({
+      ...result,
+      rem: false,
+      writtenDiaryEntries: 0,
+      replacedDiaryEntries: 0,
+      ...(result.rollback ? { rollback: { ...result.rollback, removedDiaryEntries: 0 } } : {}),
+    });
     return;
   }
   if (result.rollback) {
