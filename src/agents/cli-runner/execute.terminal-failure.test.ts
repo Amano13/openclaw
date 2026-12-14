@@ -68,6 +68,11 @@ it.each([
     errorText: 'API Error: 429 {"error":{"message":"Request failed"}}',
     limited: true,
   },
+  {
+    mode: "structured exit" as const,
+    errorText: "Failed to load rate limit configuration. Please try again in 2s.",
+    limited: false,
+  },
 ])(
   "only activates a manual backup for a rate limit on $mode: $errorText",
   async ({ mode, errorText, limited, ...reset }) => {
@@ -142,6 +147,7 @@ it.each([
         expect(attempted).toEqual(["picked"]);
         expect(failure).toMatchObject({
           reason: "unknown",
+          code: undefined,
           status: undefined,
           rateLimitResetAt: undefined,
         });

@@ -180,7 +180,7 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
   const code =
     reason === "context_overflow"
       ? "cli_context_overflow"
-      : candidates.length === 0 && params.retryEmptyFailure
+      : !structured && candidates.length === 0 && params.retryEmptyFailure
         ? "cli_unknown_empty_failure"
         : params.classifyErrorCode?.(message);
   return new FailoverError(message, {
