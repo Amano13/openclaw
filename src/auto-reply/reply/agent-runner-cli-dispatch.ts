@@ -19,6 +19,7 @@ import { isAgentRunRestartAbortReason } from "../../agents/run-termination.js";
 import { stripOpenClawMcpToolPrefix } from "../../agents/tool-display-call.js";
 import { inferToolMetaFromArgsCore, isCommandBearingToolCall } from "../../agents/tool-display.js";
 import { normalizeAgentPlanSteps } from "../../channels/streaming.js";
+import { hasUserPinnedModelSelection } from "../../config/sessions/model-override-provenance.js";
 import type { AgentEventPayload } from "../../infra/agent-events.js";
 import { emitAgentEvent, withAgentRunLifecycleGeneration } from "../../infra/agent-events.js";
 import { isAgentPlanProgressToolName } from "../../session-cards/progress-card-input.js";
@@ -519,7 +520,7 @@ async function runCliAgentWithLifecycleInternal(
       };
       if (params.runParams.isFinalFallbackAttempt !== false) {
         await reset();
-      } else if (params.runParams.sessionEntry?.modelOverrideSource === "user") {
+      } else if (hasUserPinnedModelSelection(params.runParams.sessionEntry)) {
         params.runParams.contextEngineLogicalTurnLease?.onDispose("manual-model-fast-reset", reset);
       }
     }

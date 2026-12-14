@@ -5,6 +5,7 @@ import { useAutoCleanupTempDirTracker } from "../../../test/helpers/temp-dir.js"
 import { withTestAdmittedRunContext } from "../../agents/admitted-run-context.test-support.js";
 import { clearCliSessionInStore } from "../../agents/cli-session-store.js";
 import type { EmbeddedAgentRunResult } from "../../agents/embedded-agent-runner/types.js";
+import { createContextEngineLogicalTurnLease } from "../../agents/harness/context-engine-logical-turn.js";
 import { createAgentRunRestartAbortError } from "../../agents/run-termination.js";
 import { loadSessionEntry, replaceSessionEntry } from "../../config/sessions/session-accessor.js";
 import {
@@ -81,6 +82,31 @@ afterEach(() => {
 });
 
 describe("runCliAgentWithLifecycle", () => {
+  it("resets Fast Mode at turn end for a legacy manual pick", async () => {
+    const runId = "legacy-manual-fast-reset";
+    const progress = { offAnnounced: true, resetAnnounced: false };
+    const lease = await createContextEngineLogicalTurnLease({
+      identity: { runId, sessionId: "session-1" },
+    });
+    mockCliEvents([]);
+    try {
+      await runCliAgentWithLifecycle({
+        runId,
+        runParams: createRunParams(runId, {
+          sessionEntry: { sessionId: "session-1", updatedAt: 1, modelOverride: "claude" },
+          isFinalFallbackAttempt: false,
+          fastMode: "auto",
+          fastModeAutoProgressState: progress,
+          contextEngineLogicalTurnLease: lease,
+        }),
+      });
+      expect(progress.resetAnnounced).toBe(false);
+    } finally {
+      await lease.dispose();
+    }
+    expect(progress.resetAnnounced).toBe(true);
+  });
+
   it("settles workspace attribution before launching a CLI backend", async () => {
     const entered = createDeferred();
     const baseline = createDeferred();

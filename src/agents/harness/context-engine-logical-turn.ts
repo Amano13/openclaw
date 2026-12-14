@@ -17,6 +17,8 @@ import { recordAgentCleanupFailure, runAgentCleanupStep } from "../run-cleanup-t
 
 type LogicalTurnSelectionState = "unselected" | "selected" | "started" | "handed-over" | "disposed";
 
+export class ContextEngineHostMismatchError extends Error {}
+
 type EffectiveContextEngineRef = Readonly<{
   engine: ContextEngine;
   registeredId: string;
@@ -209,7 +211,7 @@ export async function createContextEngineLogicalTurnLease(params: {
       const issue = resolveSelectionIssue(selection);
       if (issue) {
         if (state === "started") {
-          throw new Error(
+          throw new ContextEngineHostMismatchError(
             `context-engine logical turn cannot change to incompatible ${selection.host.label}: ${issue}`,
           );
         }

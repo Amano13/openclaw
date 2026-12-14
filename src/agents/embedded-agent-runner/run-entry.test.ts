@@ -10,6 +10,7 @@ import { resolveModelCostConfig } from "../../model-catalog/usage-pricing.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry-empty.js";
 import { withPluginRuntimeRegistryScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { estimateAggregateUsageCostAsync } from "../../utils/usage-format.js";
+import { FailoverError } from "../failover-error.js";
 import type { NormalizedUsage } from "../usage.js";
 import { makeModel } from "./model.test-harness.js";
 import { registerRunEntryFailureTests } from "./run-entry.failures.test-support.js";
@@ -250,9 +251,9 @@ describe("runEmbeddedAgentEntry", () => {
     ]);
   });
 
-  it.each(["cli", "unloaded"])(
-    "checks %s capabilities without booting the backup",
-    async (host) => {
+  it.each([false, true])(
+    "keeps the configured context engine when rate limited=%s",
+    async (limited) => {
       const registry = createEmptyPluginRegistry();
       registerContextEngineInRegistry(registry, "legacy", () => new LegacyContextEngine(), "core");
       registerContextEngineInRegistry(
@@ -270,36 +271,51 @@ describe("runEmbeddedAgentEntry", () => {
           }),
         "plugin:strict",
       );
-      if (host === "cli") {
-        state.cliBackends.add("fallback-provider");
-      } else {
-        state.selectAgentHarness.mockImplementationOnce(() => {
-          throw new Error("Backup plugin not loaded");
-        });
-      }
-      state.runWithModelFallback.mockImplementationOnce(async (params: FallbackRunnerParams) => {
-        await params.prepareCandidateChain?.(
-          [],
-          [{ ...fallbackRoute, routeOrigin: "configured-fallback", routeResolution: "raw" }],
-        );
-        const result = await params.run(
-          params.provider,
-          params.model,
-          initialAttemptOptions(params),
-        );
-        return { outcome: "completed", ...primaryRoute, result, attempts: [] };
-      });
-      await withPluginRuntimeRegistryScope(registry, () =>
+      state.cliBackends.add("fallback-provider");
+      state.selectAgentHarness.mockImplementation(() => ({
+        id: "native",
+        contextEngineHostCapabilities: ["assemble-before-prompt"],
+      }));
+      const real = await vi.importActual<typeof import("../model-fallback-runner.js")>(
+        "../model-fallback-runner.js",
+      );
+      state.runWithModelFallback.mockImplementationOnce(real.runWithModelFallback);
+      const attempted: string[] = [];
+      const result = await withPluginRuntimeRegistryScope(registry, () =>
         runEntry({
-          selection: { ...primaryRoute, cfg: { plugins: { slots: { contextEngine: "strict" } } } },
+          behavior: channelDelivery,
+          selection: {
+            ...primaryRoute,
+            cfg: { plugins: { slots: { contextEngine: "strict" } } },
+            modelFallbackAvailability: {
+              kind: "rate_limit_only",
+              models: ["fallback-provider/fallback-model", "native-backup/second"],
+            },
+            manifestPlugins: [],
+          },
           runCandidate: async (provider, model, options) => {
-            expect(options.contextEngineLogicalTurnLease.degraded).toBe(true);
-            expect(options.contextEngineLogicalTurnLease.begin().registeredId).toBe("legacy");
-            expect(state.ensureSelectedAgentHarnessPlugin).not.toHaveBeenCalled();
+            const lease = options.contextEngineLogicalTurnLease;
+            if (provider === fallbackRoute.provider) {
+              lease.selectForHost({
+                host: { id: "cli", label: "CLI", capabilities: [] },
+                operation: "agent-run",
+                requiresDurableCommit: false,
+              });
+            }
+            expect(lease.begin().registeredId).toBe("strict");
+            attempted.push(model);
+            if (limited && model === primaryRoute.model) {
+              throw new FailoverError("Rate limited", { reason: "rate_limit", status: 429 });
+            }
             return makeResult({ provider, model });
           },
         }),
       );
+      expect(attempted).toEqual(limited ? [primaryRoute.model, "second"] : [primaryRoute.model]);
+      expect(result.model).toBe(limited ? "second" : primaryRoute.model);
+      if (!limited) {
+        expect(state.ensureSelectedAgentHarnessPlugin).toHaveBeenCalledOnce();
+      }
     },
   );
 

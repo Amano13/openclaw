@@ -16,9 +16,12 @@ import { mergeAcceptedSessionSpawnsForRun } from "../accepted-session-spawn.js";
 import { readPreparedRunOperatorAuthority } from "../admitted-run-context.js";
 import { createAssistantErrorTranscript } from "../assistant-error-transcript.js";
 import { resolveCliBackendConfig } from "../cli-backends.js";
-import { isFailoverError, resolveModelFallbackError } from "../failover-error.js";
+import { FailoverError, isFailoverError, resolveModelFallbackError } from "../failover-error.js";
 import { isFallbackCandidateSkipped } from "../fallback-skip-cache.js";
-import { createContextEngineLogicalTurnLease } from "../harness/context-engine-logical-turn.js";
+import {
+  ContextEngineHostMismatchError,
+  createContextEngineLogicalTurnLease,
+} from "../harness/context-engine-logical-turn.js";
 import {
   finalizeAcceptedContextEngineTurn,
   type ContextEngineTurnAttemptFacts,
@@ -332,27 +335,18 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
         skipAuthProfileRuntime: await sessionPlacementUsesWorkerInference(params.identity),
         abortSignal: params.abortSignal,
         resolveAgentHarnessRuntimeOverride: resolveCandidateRuntime,
-        prepareCandidateChain: async (candidates, dormant) => {
-          const hosts =
-            dormant?.length &&
-            contextEngineLogicalTurnLease.engine.info.hostRequirements?.["agent-run"]
-              ?.requiredCapabilities.length
-              ? [...candidates, ...dormant]
-              : candidates;
-          for (const candidate of hosts) {
-            const metadataOnly = candidate.routeOrigin !== "requested" && dormant !== undefined;
+        prepareCandidateChain: async (candidates) => {
+          for (const candidate of candidates) {
             try {
               const agentHarnessRuntimeOverride = resolveCandidateRuntime(
                 candidate.provider,
                 candidate.model,
               );
-              if (!metadataOnly) {
-                await prepareHarnessRuntime({
-                  provider: candidate.provider,
-                  model: candidate.model,
-                  ...(agentHarnessRuntimeOverride ? { agentHarnessRuntimeOverride } : {}),
-                });
-              }
+              await prepareHarnessRuntime({
+                provider: candidate.provider,
+                model: candidate.model,
+                ...(agentHarnessRuntimeOverride ? { agentHarnessRuntimeOverride } : {}),
+              });
               const route = resolveCandidateRoute(
                 candidate.provider,
                 candidate.model,
@@ -571,6 +565,18 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
               turnAttempt: contextEngineTurnCandidate,
             };
           } catch (error) {
+            if (
+              selection.modelFallbackAvailability?.kind === "rate_limit_only" &&
+              options.modelRoutingProvenance.stage === "fallback" &&
+              error instanceof ContextEngineHostMismatchError
+            ) {
+              throw new FailoverError(error.message, {
+                reason: "route_unavailable",
+                provider,
+                model,
+                cause: error,
+              });
+            }
             if (
               isFailoverError(error) &&
               (error.rawError || error.status || error.timeout?.providerStarted)

@@ -1,4 +1,5 @@
 import { beforeEach, expect, vi } from "vitest";
+import type { ContextEngineHostSupport } from "../../context-engine/host-compat.js";
 import {
   initialAttemptOptions,
   fallbackAttemptOptions,
@@ -10,7 +11,7 @@ const state = vi.hoisted(() => ({
   ensureSelectedAgentHarnessPlugin: vi.fn(async (_params: unknown) => undefined),
   selectAgentHarness: vi.fn(({ provider }: { provider: string }) => ({
     id: provider === "fallback-provider" ? "fallback-harness" : "primary-harness",
-    contextEngineHostCapabilities: [],
+    contextEngineHostCapabilities: new Array<ContextEngineHostSupport["capabilities"][number]>(),
   })),
   finalizedAttempts: [] as string[],
   cliBackends: new Set<string>(),

@@ -23,10 +23,7 @@ export type RunWithModelFallbackParams<T> = ModelFallbackRuntimeContext & {
   stickyRateLimitFallback?: boolean;
   userLockedAuthProfileId?: string;
   resolveConfiguredAuthProfileId?: (provider: string, model: string) => string | undefined;
-  prepareCandidateChain?: (
-    candidates: readonly ModelFallbackCandidate[],
-    dormant?: readonly ModelFallbackCandidate[],
-  ) => Promise<void> | void;
+  prepareCandidateChain?: (candidates: readonly ModelFallbackCandidate[]) => Promise<void> | void;
   lane?: string;
   agentDir?: string;
   fallbacksOverride?: string[];
