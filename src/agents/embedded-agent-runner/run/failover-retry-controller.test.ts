@@ -339,6 +339,7 @@ it("reserves the configured backup for a manual selection without shared TPM wor
   await checkRetry(retry);
   await checkRetry(retry, false);
   await expect(rotate()).resolves.toBe(true);
+  await expect(rotate()).resolves.toBe(true);
 });
 
 it.each([-90_000, 0, 90_000])(

@@ -92,7 +92,7 @@ export async function prepareCooldownProbeAttempt(params: {
     decision: ModelFallbackDecisionParams["decision"],
     extra?: Partial<ModelFallbackDecisionParams>,
   ) => Promise<void>;
-  onTerminalSessionSuspension: (reason: FailoverReason) => void;
+  onTerminalSessionSuspension: (reason: FailoverReason, defer: boolean) => void;
 }): Promise<CooldownProbeAttempt> {
   const state: CooldownProbeAttempt = {
     attemptedDuringCooldown: false,
@@ -140,20 +140,20 @@ export async function prepareCooldownProbeAttempt(params: {
         : `Provider ${params.candidate.provider} is in cooldown`;
     params.pushSkippedAttempt(error, decision.reason, authMode);
     if (decision.type === "suspend_session" && params.sessionId) {
+      const defer =
+        params.hasFallbackCandidates === "rate_limit_only" && decision.reason === "rate_limit";
       const terminalCooldown =
-        !params.hasRemainingCandidate &&
-        !params.isAgentHarnessPreflightFailure &&
-        !(params.hasFallbackCandidates === "rate_limit_only" && decision.reason === "rate_limit");
+        !params.hasRemainingCandidate && !params.isAgentHarnessPreflightFailure;
       emitFailoverEvent({
         sessionId: params.sessionId,
         lane: params.lane,
         fromProvider: params.candidate.provider,
         fromModel: params.candidate.model,
         reason: decision.reason,
-        suspended: terminalCooldown,
+        suspended: terminalCooldown && !defer,
       });
       if (terminalCooldown) {
-        params.onTerminalSessionSuspension(decision.reason);
+        params.onTerminalSessionSuspension(decision.reason, defer);
       }
     }
     await params.observeCandidateDecision("skip_candidate", {

@@ -426,12 +426,11 @@ async function runWithModelFallbackInternal<T>(
               pushSkippedAttempt(reason, { error, authMode, ...rateLimitReset });
             },
             observeCandidateDecision,
-            onTerminalSessionSuspension: (reason) => {
+            onTerminalSessionSuspension: (reason, defer) => {
               if (!params.sessionId) {
                 return;
               }
-              deferredSuspension.pending = undefined;
-              void suspendSession({
+              const suspension = {
                 cfg: params.cfg,
                 agentId: params.agentId,
                 agentDir: params.agentDir,
@@ -439,7 +438,11 @@ async function runWithModelFallbackInternal<T>(
                 reason: resolveSessionSuspensionReason(reason),
                 failedProvider: candidate.provider,
                 failedModel: candidate.model,
-              });
+              };
+              deferredSuspension.pending = suspension;
+              if (!defer) {
+                flushDeferredSessionSuspension(deferredSuspension);
+              }
             },
           })
         : undefined;
