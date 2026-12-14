@@ -511,6 +511,20 @@ describe("runSessionBackfill", () => {
     await expect(fs.stat(created)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("does not spend the rollback receipt on a fenced copy before the original", async () => {
+    const workspaceDir = await createIsolatedWorkspace("fenced-copy-");
+    await seedOwner("copied", "I have a morning meeting.");
+    const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
+    await runBackfill(workspaceDir, { apply: true });
+    const original = await fs.readFile(file, "utf8");
+    const example = "```md\n" + original + "```\n\n";
+    await fs.writeFile(file, example + original);
+    expect(
+      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+    ).toBe(1);
+    expect(await fs.readFile(file, "utf8")).toBe(example);
+  });
+
   it("rolls back only unchanged imported excerpts and rewinds only the importing agent", async () => {
     const workspaceDir = await createIsolatedWorkspace("manual-import-");
     await seedCanonicalTranscript("manual-import", [

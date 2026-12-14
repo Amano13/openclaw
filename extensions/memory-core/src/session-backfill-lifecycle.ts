@@ -499,7 +499,7 @@ export async function rewindSessionBackfillIngestionState(params: {
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index]!;
       const item = imports.get(index);
-      if (item && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0)) && !item.edited) {
+      if (item && !item.edited && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0))) {
         removed++;
         index += item.lineCount - 1;
       } else {
