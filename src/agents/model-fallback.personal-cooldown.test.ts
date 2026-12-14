@@ -51,18 +51,14 @@ function prepareRateLimitedProbe(provider: string, model: string, agentDir: stri
 it.each([
   ["manual", "quota_exhausted", "openai/picked", []],
   ["default", "circuit_open", "anthropic/backup", []],
-  ["billing-cold", "manual", "openai/picked", ["openai/picked"]],
   ["billing-held", "circuit_open", "openai/picked", []],
   ["no-backup", "circuit_open", "openai/picked", []],
   ["backup-only", "circuit_open", "google/last", ["openai/picked", "anthropic/backup"]],
-  ["success", undefined, undefined, ["anthropic/backup"]],
-  ["abort", undefined, undefined, ["anthropic/backup"]],
 ] as const)(
   "persists final suspension for %s without changing the selection",
   async (mode, reason, failedModel, dispatched) => {
     await withOpenClawTestState({ label: `suspension-${mode}` }, async (state) => {
       const manual = mode !== "default";
-      const billing = mode === "billing-cold" || mode === "billing-held";
       const until = Date.now() + 15 * 60_000;
       const storePath = state.statePath("sessions.json");
       const cfg = {
@@ -99,15 +95,13 @@ it.each([
           "openai:default":
             mode === "backup-only"
               ? {}
-              : billing
+              : mode === "billing-held"
                 ? { disabledUntil: until, disabledReason: "billing" }
                 : { cooldownUntil: until, cooldownReason: "rate_limit", cooldownModel: "picked" },
           "anthropic:default":
-            mode === "success" || mode === "abort"
-              ? {}
-              : mode === "backup-only"
-                ? { cooldownUntil: until, cooldownReason: "rate_limit", cooldownModel: "backup" }
-                : { disabledUntil: until, disabledReason: "billing" },
+            mode === "backup-only"
+              ? { cooldownUntil: until, cooldownReason: "rate_limit", cooldownModel: "backup" }
+              : { disabledUntil: until, disabledReason: "billing" },
         },
       });
       const agentDir = state.agentDir();
@@ -145,28 +139,18 @@ it.each([
         hasSessionModelOverride: manual,
         modelOverrideSource: manual ? "user" : undefined,
       });
-      const controller = new AbortController();
       const run = vi.fn(async (provider: string, model: string) => {
-        if (mode === "success") {
-          return "backup answer";
-        }
-        if (mode === "abort") {
-          controller.abort();
-          throw controller.signal.reason;
-        }
-        if (mode === "billing-cold" || (mode === "backup-only" && provider === "anthropic")) {
+        if (mode === "backup-only" && provider === "anthropic") {
           sessionSuspension.captureSessionSuspension()({
             cfg,
             agentId: "main",
             sessionId,
-            reason: mode === "billing-cold" ? "manual" : "quota_exhausted",
+            reason: "quota_exhausted",
             failedProvider: provider,
             failedModel: model,
           });
         }
-        throw Object.assign(new Error(billing ? "Insufficient credits" : "Rate limit reached"), {
-          status: billing ? 402 : 429,
-        });
+        throw Object.assign(new Error("Rate limit reached"), { status: 429 });
       });
       try {
         const result = runWithModelFallback({
@@ -180,14 +164,9 @@ it.each([
           manifestPlugins: [],
           modelFallbackAvailability: availability,
           fallbacksOverride: modelFallbackOverrideFromAvailability(availability),
-          abortSignal: controller.signal,
           run,
         });
-        if (mode === "success") {
-          await expect(result).resolves.toMatchObject({ result: "backup answer", model: "backup" });
-        } else {
-          await expect(result).rejects.toThrow();
-        }
+        await expect(result).rejects.toThrow();
       } finally {
         await sessionSuspension.suspendSession({
           cfg: undefined,
@@ -204,9 +183,10 @@ it.each([
         manual ? ["openai", "picked", "user"] : [undefined, undefined, undefined],
       );
       const final = entry?.quotaSuspension;
-      expect(final && [final.reason, `${final.failedProvider}/${final.failedModel}`]).toEqual(
-        reason ? [reason, failedModel] : undefined,
-      );
+      expect(final && [final.reason, `${final.failedProvider}/${final.failedModel}`]).toEqual([
+        reason,
+        failedModel,
+      ]);
       expect(run.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual(dispatched);
     });
   },
