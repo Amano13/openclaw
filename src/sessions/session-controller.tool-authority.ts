@@ -526,8 +526,8 @@ export function bindCapturedReplyToolAuthorityCallerRead(params: {
           const compatibleFallback =
             selected &&
             !selectionChanged &&
-            caller.fallbackAvailability.kind !== "disabled_by_model_override" &&
-            caller.fallbackAvailability.kind !== "disabled_by_model_selection_lock" &&
+            (caller.fallbackAvailability.kind === "active" ||
+              caller.fallbackAvailability.kind === "none_configured") &&
             fallback?.provider === active?.provider &&
             fallback?.model === active?.model;
           if (selectionChanged || (activeDiffers && !compatibleFallback)) {

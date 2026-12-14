@@ -284,8 +284,7 @@ async function prepareLegacyReplySteeringAuthority(
     const compatibleFallbackRoute =
       selectedRoute !== undefined &&
       !selectionChanged &&
-      fallbackSelection?.kind !== "disabled_by_model_override" &&
-      fallbackSelection?.kind !== "disabled_by_model_selection_lock" &&
+      (fallbackSelection?.kind === "active" || fallbackSelection?.kind === "none_configured") &&
       fallbackRoute?.provider === activeRoute?.provider &&
       fallbackRoute?.model === activeRoute?.model
         ? fallbackRoute
