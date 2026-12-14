@@ -416,7 +416,8 @@ describe("memory-core doctor dreaming migration", () => {
       inlinePath,
       "## Light Sleep\n<!-- openclaw:dreaming:light:start -->\n- generated\n<!-- openclaw:dreaming:light:end -->\n",
     );
-    await fs.utimes(reportPath, 1, 1);
+    const written = Date.parse("2026-01-01T00:00:00.002Z") / 1000;
+    await fs.utimes(reportPath, written, written);
     const completion = {
       type: "memory.dream.completed",
       timestamp: "2026-01-01T00:00:00Z",

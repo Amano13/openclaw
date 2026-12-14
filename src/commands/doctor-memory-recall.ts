@@ -2,10 +2,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { root } from "@openclaw/fs-safe/root";
 import { note } from "../../packages/terminal-core/src/note.js";
-import { resolveWorkspaceStateIdentity } from "../agents/workspace-state-identity.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { formatErrorMessage } from "../infra/errors.js";
-import { createCorePluginStateKeyedStore } from "../plugin-state/plugin-state-store.js";
 import { resolveActiveMemoryBackendConfig } from "../plugins/memory-runtime.js";
 import { resolveMemoryDoctorAgentScopes } from "./doctor-memory-scope.js";
 import type { DoctorPrompter } from "./doctor-prompter.js";
@@ -23,19 +21,6 @@ async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
   if (!pending.size) {
     return;
   }
-  const { workspaceKey } = resolveWorkspaceStateIdentity(workspaceDir);
-  const kept = createCorePluginStateKeyedStore<boolean>({
-    ownerId: "core:doctor",
-    namespace: "kept-dreaming-reports",
-    maxEntries: 10000,
-    overflowPolicy: "reject-new",
-  });
-  if (await kept.lookup(workspaceKey)) {
-    for (const [relative, hash] of pending) {
-      await review.settle(relative, hash);
-    }
-    return;
-  }
   const files = await root(workspaceDir, {
     hardlinks: "reject",
     symlinks: "reject",
@@ -43,8 +28,7 @@ async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
   });
   const reports = new Map<string, string>();
   for (const [relative, hash] of pending) {
-    const file = await files.read(relative).catch(() => undefined);
-    if (file && createHash("sha256").update(file.buffer).digest("hex") === hash) {
+    if (await review.matches(relative, hash)) {
       reports.set(relative, hash);
     } else {
       await review.settle(relative, hash);
@@ -76,7 +60,10 @@ async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
   }
   for (const [relative, hash] of reports) {
     const file = await files.read(relative);
-    if (createHash("sha256").update(file.buffer).digest("hex") !== hash) {
+    if (
+      createHash("sha256").update(file.buffer).digest("hex") !== hash ||
+      !(await review.matches(relative, hash))
+    ) {
       throw new Error(`Report changed during review: ${relative}. Run Doctor again.`);
     }
     if (choice === "export") {

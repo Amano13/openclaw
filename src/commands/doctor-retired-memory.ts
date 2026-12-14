@@ -23,6 +23,7 @@ type RetiredMemoryContract = {
     dir: string,
     context: PluginDoctorStateMigrationContext,
   ): {
+    matches(relative: string, hash: string): Promise<boolean>;
     pending(): Promise<Map<string, string>>;
     settle(relative: string, hash: string): Promise<void>;
   };

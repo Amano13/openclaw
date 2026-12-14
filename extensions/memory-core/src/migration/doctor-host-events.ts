@@ -12,7 +12,6 @@ import {
   type ReadyLegacyMemoryHostEventSource,
 } from "./doctor-host-event-sources.js";
 import { reportReview } from "./doctor-memory-reports.js";
-import { memoryNoteReader } from "./doctor-retired-memory-files.js";
 import { retiredMemoryEvents } from "./retired-memory-events.js";
 
 type StoredMemoryHostEvent = {
@@ -281,10 +280,9 @@ async function migrateLegacyMemoryHostEventSource(params: {
         params.context,
         source.workspaceDir,
       );
-      const notes = memoryNoteReader(source.root);
       for (const { value } of pending) {
         if (value.event.type === "memory.dream.completed") {
-          await review.capture(notes, value.event, value.recordedAt);
+          await review.capture(value.event);
         }
       }
     }

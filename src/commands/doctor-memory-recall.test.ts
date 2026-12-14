@@ -145,3 +145,45 @@ it("preserves edited and uncorroborated reports even with unchanged timestamps",
     }
   });
 });
+
+it.each(["before", "during"] as const)(
+  "preserves the last copy if the daily block changes %s review",
+  async (when) => {
+    await withOpenClawTestState({ label: "last-report-copy" }, async (state) => {
+      const workspace = state.workspaceDir;
+      const cfg = { agents: { defaults: { workspace } } };
+      const reportPath = path.join(workspace, "memory/dreaming/rem/2026-01-01.md");
+      const inlinePath = path.join(workspace, "memory/2026-01-01.md");
+      const content = "# REM Sleep\n\n- generated\n";
+      await fs.mkdir(path.dirname(reportPath), { recursive: true });
+      await fs.writeFile(reportPath, content);
+      await fs.writeFile(
+        inlinePath,
+        "## REM Sleep\n<!-- openclaw:dreaming:rem:start -->\n- generated\n<!-- openclaw:dreaming:rem:end -->\n",
+      );
+      await appendMemoryHostEvent(workspace, {
+        type: "memory.dream.completed",
+        timestamp: new Date().toISOString(),
+        outcome: "completed",
+        phase: "rem",
+        lineCount: 1,
+        storageMode: "both",
+        inlinePath,
+        reportPath,
+      });
+      await (await memoryOwner(state.env).plan(cfg)).apply();
+      expect((await memoryOwner(state.env).reports(workspace).pending()).size).toBe(1);
+      if (when === "before") {
+        await fs.unlink(inlinePath);
+      }
+      const prompter = createDoctorPrompterFixture(true, true);
+      const select = vi.spyOn(prompter, "selectRuntimeRepair").mockImplementation(async () => {
+        await fs.writeFile(inlinePath, "Edited by hand\n");
+        return "discard";
+      });
+      await maybeRepairMemoryRecallHealth({ cfg, prompter });
+      expect(select).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+      expect(await fs.readFile(reportPath, "utf8")).toBe(content);
+    });
+  },
+);

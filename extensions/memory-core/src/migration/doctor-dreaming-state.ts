@@ -207,7 +207,12 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
       if (isRecord(event) && event.type === "memory.dream.completed") {
         completions.push(async () => {
           if (notes && typeof value.recordedAt === "number") {
-            await report.capture(notes, event, value.recordedAt);
+            await report.capture(
+              event,
+              typeof value.sequence === "number" && value.sequence < 0
+                ? undefined
+                : value.recordedAt,
+            );
           }
           await removeUnchanged(events, key, value);
         });
@@ -267,7 +272,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
           }
           for (const event of source.events ?? []) {
             if (isRecord(event) && typeof event.timestamp === "string") {
-              await report.capture(notes, event, Date.parse(event.timestamp));
+              await report.capture(event);
             }
           }
           await checkpoints.get(source.relative)?.();

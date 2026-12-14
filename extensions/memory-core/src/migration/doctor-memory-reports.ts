@@ -4,7 +4,7 @@ import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
 import type { PluginDoctorStateMigrationContext } from "openclaw/plugin-sdk/runtime-doctor-migrations";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { memoryCoreWorkspaceStateKey } from "../dreaming-state.js";
-import type { MemoryNoteReader } from "./doctor-retired-memory-files.js";
+import { memoryNoteReader, type MemoryNoteReader } from "./doctor-retired-memory-files.js";
 
 function missing(error: unknown) {
   if (
@@ -19,6 +19,35 @@ function missing(error: unknown) {
 const titles = { light: "Light Sleep", rem: "REM Sleep" };
 const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
+const reportPath = /^memory\/dreaming\/(light|rem)\/(\d{4}-\d{2}-\d{2}\.md)$/u;
+async function corroboratedHash(files: MemoryNoteReader, relative: string, recordedAt?: number) {
+  const match = reportPath.exec(relative);
+  const phase = match?.[1];
+  if (!match || (phase !== "light" && phase !== "rem")) {
+    return;
+  }
+  const file = await files.read(relative).catch(missing);
+  if (
+    !file ||
+    file.stat.nlink !== 1 ||
+    (recordedAt !== undefined &&
+      (!Number.isFinite(recordedAt) || file.stat.mtimeMs >= recordedAt + 1))
+  ) {
+    return;
+  }
+  const daily = await files.readText(`memory/${match[2]}`).catch(missing);
+  const title = titles[phase];
+  const parts = daily?.split(`## ${title}\n<!-- openclaw:dreaming:${phase}:start -->\n`);
+  if (parts?.length !== 2 || !parts[1]) {
+    return;
+  }
+  const block = parts[1].split(`\n<!-- openclaw:dreaming:${phase}:end -->`);
+  if (block.length === 2 && file.buffer.equals(Buffer.from(`# ${title}\n\n${block[0]}\n`))) {
+    return digest(file.buffer);
+  }
+  return undefined;
+}
+
 export function reportReview(
   workspaceDir: string,
   context: PluginDoctorStateMigrationContext,
@@ -30,16 +59,19 @@ export function reportReview(
     overflowPolicy: "reject-new",
   });
   const prefix = `${memoryCoreWorkspaceStateKey(workspaceDir)}:`;
+  const readNotes = memoryNoteReader({ rootReal: canonicalDir });
   return {
-    async capture(notes: () => Promise<MemoryNoteReader>, event: unknown, recordedAt: number) {
+    async matches(relative: string, hash: string) {
+      return (await corroboratedHash(await readNotes(), relative)) === hash;
+    },
+    async capture(event: unknown, recordedAt?: number) {
       if (
         !isRecord(event) ||
         event.type !== "memory.dream.completed" ||
         event.outcome !== "completed" ||
         (event.phase !== "light" && event.phase !== "rem") ||
         event.storageTruncated ||
-        typeof event.reportPath !== "string" ||
-        !Number.isFinite(recordedAt)
+        typeof event.reportPath !== "string"
       ) {
         return;
       }
@@ -55,20 +87,9 @@ export function reportReview(
       ) {
         return;
       }
-      const files = await notes();
-      const file = await files.read(relative).catch(missing);
-      if (!file || file.stat.nlink !== 1 || file.stat.mtimeMs >= recordedAt + 1) {
-        return;
-      }
-      const daily = await files.readText(`memory/${name}`).catch(missing);
-      const title = titles[event.phase];
-      const parts = daily?.split(`## ${title}\n<!-- openclaw:dreaming:${event.phase}:start -->\n`);
-      if (parts?.length !== 2 || !parts[1]) {
-        return;
-      }
-      const block = parts[1].split(`\n<!-- openclaw:dreaming:${event.phase}:end -->`);
-      if (block.length === 2 && file.buffer.equals(Buffer.from(`# ${title}\n\n${block[0]}\n`))) {
-        await store.registerIfAbsent(prefix + relative, digest(file.buffer));
+      const hash = await corroboratedHash(await readNotes(), relative, recordedAt);
+      if (hash) {
+        await store.registerIfAbsent(prefix + relative, hash);
       }
     },
     async pending() {
@@ -83,11 +104,7 @@ export function reportReview(
         : await store.entries();
       for (const { key, value } of entries) {
         const relative = key.slice(prefix.length);
-        if (
-          key.startsWith(prefix) &&
-          /^memory\/dreaming\/(light|rem)\/\d{4}-\d{2}-\d{2}\.md$/u.test(relative) &&
-          /^[a-f0-9]{64}$/u.test(value)
-        ) {
+        if (key.startsWith(prefix) && reportPath.test(relative) && /^[a-f0-9]{64}$/u.test(value)) {
           reports.set(relative, value);
         }
       }
