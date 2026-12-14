@@ -771,6 +771,7 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
           const line = usageCurve(daily, 40).line;
           const summary = `${formatCompactTokenCount(tokens)} tokens and ${sessions.toLocaleString("en-US")} sessions in the last ${days} days`;
           const start: number = wire.responses.length;
+          const requestStart: number = wire.requests.length;
           const cpu = await readGatewayCpuUsage(child);
           const observer = await button.evaluateHandle(
             (element, expected) => ({
@@ -826,7 +827,11 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
           const reports: WireResponse[] = wire.responses
             .slice(start)
             .filter((response) => response.method === "sessions.usage");
+          const usageRequests: number = wire.requests
+            .slice(requestStart)
+            .filter((request) => request.method === "sessions.usage").length;
           results.push({
+            usageRequests,
             chats,
             throughHistoryCpu,
             phase,
@@ -858,6 +863,7 @@ async function compareLocked(base: string, head: string | undefined, outParent: 
           }
           assert(reports.every((report) => report.ok));
           if (period) {
+            assert.equal(usageRequests, 0);
             assert.equal(reports.length, 0);
           } else {
             activity = reports.at(-1)?.activity;
