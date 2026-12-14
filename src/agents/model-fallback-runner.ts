@@ -275,15 +275,6 @@ async function runWithModelFallbackInternal<T>(
     });
     const nextCandidate = candidates[nextCandidateIndex];
     const hasRemainingCandidate = nextCandidate !== undefined;
-    const candidateHarnessAuth = await resolveModelFallbackCandidateHarnessAuthPrecheck({
-      cfg: params.cfg,
-      agentId: params.agentId,
-      sessionKey: params.sessionKey,
-      resolveAgentHarnessRuntimeOverride: params.resolveAgentHarnessRuntimeOverride,
-      prepareAgentHarnessRuntime: params.prepareAgentHarnessRuntime,
-      skipAuthProfileRuntime: params.skipAuthProfileRuntime,
-      ...candidate,
-    });
     const isPrimary = candidate.routeOrigin === "requested";
     const requestedModel =
       requestedCandidate !== undefined &&
@@ -310,6 +301,26 @@ async function runWithModelFallbackInternal<T>(
       await observeFailedCandidate({ attempts, ...candObs, error, nextCandidate: next });
       await params.onError?.({ ...candidateRef, error, ...attemptContext });
     };
+    let candidateHarnessAuth;
+    try {
+      candidateHarnessAuth = await resolveModelFallbackCandidateHarnessAuthPrecheck({
+        cfg: params.cfg,
+        agentId: params.agentId,
+        sessionKey: params.sessionKey,
+        resolveAgentHarnessRuntimeOverride: params.resolveAgentHarnessRuntimeOverride,
+        prepareAgentHarnessRuntime: params.prepareAgentHarnessRuntime,
+        skipAuthProfileRuntime: params.skipAuthProfileRuntime,
+        ...candidate,
+      });
+    } catch (error) {
+      if (!rateLimitOnly || isPrimary || !isMissingAgentHarnessError(error)) {
+        throw error;
+      }
+      const detail = { error: error.message, reason: "route_unavailable" } as const;
+      pushSkippedAttempt(detail.reason, detail);
+      await observeCandidateDecision("skip_candidate", detail);
+      continue;
+    }
 
     let candidateAuthProfileIds: string[] | undefined;
     let quotaRequiresAuthPreparation = false;

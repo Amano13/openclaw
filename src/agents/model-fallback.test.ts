@@ -938,6 +938,27 @@ describe("runWithModelFallback", () => {
     },
   );
 
+  it("tries the next backup when a manual rate-limit backup has no registered harness", async () => {
+    const run = recoverAfter(
+      new FailoverError("429 Too Many Requests", { reason: "rate_limit", status: 429 }),
+    );
+    const result = await runWithModelFallback({
+      model: "picked",
+      modelFallbackAvailability: {
+        kind: "rate_limit_only",
+        models: ["missing/first", "anthropic/second"],
+      },
+      resolveAgentHarnessRuntimeOverride: (provider) =>
+        provider === "missing" ? "fixture-missing-harness" : undefined,
+      run,
+    });
+    expect(result.model).toBe("second");
+    expect(result.attempts).toMatchObject([
+      { model: "picked", reason: "rate_limit" },
+      { model: "first", reason: "route_unavailable" },
+    ]);
+  });
+
   it("does not prepare a dormant backup for a healthy manual selection", async () => {
     const prepared: string[] = [];
     await runWithModelFallback({
