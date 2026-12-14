@@ -511,6 +511,28 @@ describe("runSessionBackfill", () => {
     await expect(fs.stat(created)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("resumes a partially removed import without replaying a correction from another day", async () => {
+    const workspaceDir = await createIsolatedWorkspace("rollback-recovery-");
+    await seedCanonicalTranscript("partial", [
+      ownerMessage("Restore this removed entry.", "2026-02-01T10:00:00.000Z"),
+      ownerMessage("Meet on Tuesday.", "2026-02-02T10:00:00.000Z"),
+    ]);
+    const dir = path.join(workspaceDir, "memory/session-backfill/main");
+    const corrected = path.join(dir, "2026-02-02.md");
+    await runBackfill(workspaceDir, { apply: true });
+    await fs.unlink(path.join(dir, "2026-02-01.md"));
+    const kept = (await fs.readFile(corrected, "utf8")).replace("Tuesday", "Thursday");
+    await fs.writeFile(corrected, kept);
+    expect(
+      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+    ).toBe(0);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(1);
+    expect(await fs.readFile(corrected, "utf8")).toBe(kept);
+    expect(await fs.readFile(path.join(dir, "2026-02-01.md"), "utf8")).toContain(
+      "Restore this removed entry.",
+    );
+  });
+
   it("does not spend the rollback receipt on a fenced copy before the original", async () => {
     const workspaceDir = await createIsolatedWorkspace("fenced-copy-");
     await seedOwner("copied", "I have a morning meeting.");
@@ -523,12 +545,14 @@ describe("runSessionBackfill", () => {
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
     ).toBe(1);
     expect(await fs.readFile(file, "utf8")).toBe(example);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
   });
 
   it("rolls back only unchanged imported excerpts and rewinds only the importing agent", async () => {
     const workspaceDir = await createIsolatedWorkspace("manual-import-");
     await seedCanonicalTranscript("manual-import", [
-      ownerMessage("Keep this excerpt after editing."),
+      ownerMessage("Remove the first imported excerpt."),
+      ownerMessage("Meet on Tuesday."),
       ownerMessage("Keep this excerpt with an added paragraph."),
       ownerMessage("Keep the unindented continuation."),
       ownerMessage("Keep the fenced example."),
@@ -538,9 +562,9 @@ describe("runSessionBackfill", () => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const authored = "My handwritten note.\r\nNo final newline";
     await fs.writeFile(file, authored);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(5);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(6);
     expect(await fs.readFile(file, "utf8")).toBe(authored);
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(5);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(6);
     const output = await fs.readFile(file, "utf8");
     expect(output).toContain("Remove this imported excerpt.");
     expect(output.endsWith("\n\n" + authored)).toBe(true);
@@ -551,7 +575,7 @@ describe("runSessionBackfill", () => {
     await fs.writeFile(
       file,
       output
-        .replace("Keep this excerpt after editing.", "Manually updated note.")
+        .replace("Meet on Tuesday.", "Meet on Thursday.")
         .replace(/^.*Keep the fenced example\..*$/mu, "```md\n$&\n```")
         .replace(/Remove this imported excerpt\.[^\n]*/u, "$&\n<div>Keep this note.</div>")
         .replace(/Keep the unindented continuation\.[^\n]*/u, "$&\nMore context.")
@@ -562,9 +586,10 @@ describe("runSessionBackfill", () => {
     );
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
-    ).toBe(1);
+    ).toBe(2);
     const kept = await fs.readFile(file, "utf8");
-    expect(kept).toContain("Manually updated note.");
+    expect(kept).toContain("Meet on Thursday.");
+    expect(kept).not.toContain("Remove the first imported excerpt.");
     expect(kept).toMatch(/```md\n[^\n]*Keep the fenced example\.[^\n]*\n```/u);
     expect(kept).toContain("Keep the unindented continuation.");
     expect(kept).toContain("More context.");
@@ -576,7 +601,21 @@ describe("runSessionBackfill", () => {
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
     ).toBe(0);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(5);
+    const preview = await runBackfill(workspaceDir);
+    expect(preview.candidateCount).toBe(2);
+    expect(preview.days[0]?.topCandidates).toEqual([
+      "User: Remove the first imported excerpt.",
+      "User: Remove this imported excerpt.",
+    ]);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(2);
+    const reapplied = await fs.readFile(file, "utf8");
+    expect(reapplied.endsWith(kept)).toBe(true);
+    expect(reapplied).not.toContain("Meet on Tuesday.");
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
+    expect(
+      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+    ).toBe(2);
+    expect(await fs.readFile(file, "utf8")).toBe(kept);
     await expect(fs.stat(path.join(workspaceDir, "DREAMS.md"))).rejects.toMatchObject({
       code: "ENOENT",
     });

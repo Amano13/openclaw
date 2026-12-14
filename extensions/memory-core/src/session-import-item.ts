@@ -6,7 +6,13 @@ const IMPORT_MARKER =
 const IMPORT_START = /^\s*(?:[-*+]|\d+[.)])\s+\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
 const markdown = new MarkdownIt("commonmark").disable("inline");
 
-type ImportItem = { agentId: string; sessionId: string; edited: boolean; lineCount: number };
+type ImportItem = {
+  hash: string;
+  agentId: string;
+  sessionId: string;
+  edited: boolean;
+  lineCount: number;
+};
 
 export function sessionImportBoundary(hash: string) {
   return `<!-- openclaw:session-import-end:${hash} -->`;
@@ -60,6 +66,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
       }
       const separator = end + 1 < lines.length && /^\r?$/u.test(lines[end]!);
       items.set(start, {
+        hash: marker[3]!,
         agentId: marker[1]!,
         sessionId: marker[2]!,
         edited,

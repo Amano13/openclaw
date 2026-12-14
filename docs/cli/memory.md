@@ -493,7 +493,7 @@ Imported excerpts are ordinary workspace Markdown under `memory/session-backfill
 
 If an earlier version staged excerpts without publishing them to Markdown, preview and apply the import again. OpenClaw checks the original transcripts against current exclusions. You do not need to reset the import or remove existing notes.
 
-`--rollback` removes this agent's unchanged imported excerpts and rewinds their import cursors. It preserves edited excerpts, unrelated notes, and forgotten-session exclusions. It does not accept date ranges, archive files or `--apply`. Use [`memory forget`](#memory-forget) instead when a session must stay excluded.
+`--rollback` removes this agent's unchanged imported excerpts and rewinds their import cursors. It preserves edited excerpts, unrelated notes, and forgotten-session exclusions. A later import can restore the removed excerpts but won’t overwrite a correction or add the original wording beside it. It does not accept date ranges, archive files or `--apply`. Use [`memory forget`](#memory-forget) instead when a session must stay excluded.
 
 ## SecretRef gateway dependency
 

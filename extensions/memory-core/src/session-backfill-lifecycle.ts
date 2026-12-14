@@ -493,9 +493,20 @@ export async function rewindSessionBackfillIngestionState(params: {
   const outputs = new Set(
     candidates.flatMap((item) => (typeof item.output === "string" ? [item.output] : [])),
   );
+  const rewindHashes = new Set<string>();
+  const retainedHashes = new Set<string>();
   let removed = 0;
-  for (const day of new Set([...outputs].map((output) => output.slice(0, 10)))) {
-    const { filePath } = await excerptPath(params.workspaceDir, params.agentId, day);
+  for (const [day, dayCandidates] of Map.groupBy(candidates, (item) => item.output?.slice(0, 10))) {
+    if (!day) {
+      continue;
+    }
+    const { filePath, exists } = await excerptPath(params.workspaceDir, params.agentId, day);
+    if (!exists) {
+      for (const candidate of dayCandidates) {
+        rewindHashes.add(candidate.hash);
+      }
+      continue;
+    }
     const previous = await readMemoryContent(filePath, params.workspaceDir);
     const lines = previous.split("\n");
     const imports = indexSessionImportItems(previous, lines);
@@ -505,8 +516,12 @@ export async function rewindSessionBackfillIngestionState(params: {
       const item = imports.get(index);
       if (item && !item.edited && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0))) {
         removed++;
+        rewindHashes.add(item.hash);
         index += item.lineCount - 1;
       } else {
+        if (item?.agentId === params.agentId) {
+          retainedHashes.add(item.hash);
+        }
         retained.push(line);
       }
     }
@@ -520,10 +535,19 @@ export async function rewindSessionBackfillIngestionState(params: {
       );
     }
   }
+  for (const hash of retainedHashes) {
+    rewindHashes.delete(hash);
+  }
+  if (!rewindHashes.size) {
+    return removed;
+  }
   const state = await readSessionIngestionState(params.workspaceDir);
   const removedHashesByScope = new Map<string, Set<string>>();
   const rewindLineByStateKey = new Map<string, number>();
   for (const candidate of candidates) {
+    if (!rewindHashes.has(candidate.hash)) {
+      continue;
+    }
     const hashes = removedHashesByScope.get(candidate.scope) ?? new Set<string>();
     hashes.add(candidate.hash);
     removedHashesByScope.set(candidate.scope, hashes);
@@ -556,24 +580,27 @@ export async function rewindSessionBackfillIngestionState(params: {
     }
   }
   await writeSessionIngestionState(params.workspaceDir, { ...state, files, seenMessages });
-  await deleteSessionBackfillRewindBatches(params.workspaceDir, batchEntries);
-  return removed;
-}
-
-async function deleteSessionBackfillRewindBatches(
-  workspaceDir: string,
-  entries: Array<{ key: string }>,
-): Promise<void> {
-  const deletions = entries.map((entry) =>
-    deleteMemoryCoreWorkspaceEntry({
+  for (const { key, value } of batchEntries) {
+    if (!isSessionBackfillRewindBatch(value)) {
+      continue;
+    }
+    const retained = value.candidates.filter(
+      (candidate) =>
+        !isSessionBackfillRewindCandidate(candidate) || !rewindHashes.has(candidate.hash),
+    );
+    if (retained.length === value.candidates.length) {
+      continue;
+    }
+    const entry = {
       namespace: SESSION_BACKFILL_REWIND_NAMESPACE,
-      workspaceDir,
-      key: entry.key,
-    }),
-  );
-  try {
-    await Promise.all(deletions);
-  } finally {
-    await Promise.allSettled(deletions);
+      workspaceDir: params.workspaceDir,
+      key,
+    };
+    if (retained.length) {
+      await writeMemoryCoreWorkspaceEntry({ ...entry, value: { ...value, candidates: retained } });
+    } else {
+      await deleteMemoryCoreWorkspaceEntry(entry);
+    }
   }
+  return removed;
 }
