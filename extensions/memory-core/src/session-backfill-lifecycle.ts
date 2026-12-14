@@ -18,7 +18,7 @@ import {
   listWorkspaceDirectory,
   readWorkspaceText,
 } from "./memory-workspace-files.js";
-import { indexSessionImportItems } from "./session-import-item.js";
+import { indexSessionImportItems, sessionImportBoundary } from "./session-import-item.js";
 import {
   renderSessionCorpusLine,
   releasedSessionMessageHash,
@@ -399,12 +399,16 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
       const previous = await readMemoryContent(filePath, workspaceDir);
       const existing = new Set(previous.split(/\r?\n/u));
       const additions: string[] = [];
+      let boundary = "";
       const outputs = new Map<string, string>();
       for (const item of selected) {
         const line = `- ${item.rendered} <!-- openclaw:session-import:${item.scope}:${item.hash} -->`;
         const output = corpusOutput(day, line, 0);
         if (!existing.has(line)) {
           additions.push(line);
+          if (previous) {
+            boundary = `\n${sessionImportBoundary(item.hash)}`;
+          }
         } else if (!prior.reservations.has(output)) {
           continue;
         }
@@ -417,7 +421,7 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
           workspaceDir,
           filePath,
           previous,
-          additions.join("\n\n") + "\n\n" + previous,
+          additions.join("\n\n") + boundary + "\n\n" + previous,
         );
       }
       await write(candidates, true, createdDay);

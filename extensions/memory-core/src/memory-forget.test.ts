@@ -446,6 +446,31 @@ describe("memory forget", () => {
     }
   });
 
+  it.each(["rollback", "forget"])(
+    "preserves existing indented Markdown on %s",
+    async (operation) => {
+      await seedMemoryForgetSession("indented");
+      await h.append("indented", {
+        role: "user",
+        content: "My next meeting is Thursday.",
+        timestamp: Date.parse("2026-08-26T12:00:00.000Z"),
+        __openclaw: { senderIsOwner: true },
+      });
+      const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
+      const authored = "    keep this example\r\n\nAnother note without a final newline";
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, authored);
+      const options = { agentId: "main", workspaceDir: h.workspaceDir, timezone: "UTC" };
+      expect((await runSessionBackfill({ ...options, apply: true })).stagedEntries).toBe(1);
+      if (operation === "forget") {
+        await forget("indented");
+      } else {
+        await runSessionBackfill({ ...options, rollback: true });
+      }
+      expect(await readText(file)).toBe(authored);
+    },
+  );
+
   it("forgets imported excerpts by exact session id, not a filename prefix", async () => {
     for (const sessionId of ["project", "project.jsonl"]) {
       await seedMemoryForgetSession(sessionId);
