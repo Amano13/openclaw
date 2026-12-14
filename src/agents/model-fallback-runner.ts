@@ -132,6 +132,11 @@ async function runWithModelFallbackInternal<T>(
     params.modelFallbackAvailability?.kind === "rate_limit_only"
       ? params.modelFallbackAvailability.models
       : undefined;
+  const recordSuspension = (suspension: SessionSuspensionParams) => {
+    deferredSuspension.pending = rateLimitOnly
+      ? (deferredSuspension.pending ?? suspension)
+      : suspension;
+  };
   const plannedCandidates = resolveModelCandidateChain({
     cfg: params.cfg,
     agentId: params.agentId,
@@ -439,7 +444,7 @@ async function runWithModelFallbackInternal<T>(
                 failedProvider: candidate.provider,
                 failedModel: candidate.model,
               };
-              deferredSuspension.pending = suspension;
+              recordSuspension(suspension);
               if (!defer) {
                 flushDeferredSessionSuspension(deferredSuspension);
               }
@@ -502,9 +507,7 @@ async function runWithModelFallbackInternal<T>(
           },
         },
         deferSessionSuspension: hasRemainingCandidate || onRateLimit !== undefined,
-        onDeferredSessionSuspension: (suspension) => {
-          deferredSuspension.pending = suspension;
-        },
+        onDeferredSessionSuspension: recordSuspension,
         classifyResult: params.classifyResult,
         ...attemptContext,
         attribution: runAttribution,

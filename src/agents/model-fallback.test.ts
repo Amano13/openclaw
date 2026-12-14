@@ -1001,13 +1001,21 @@ describe("runWithModelFallback", () => {
     expect(prepared).toEqual(["picked"]);
   });
 
-  it.each([true, false])(
-    "settles a throttled manual pick (backup available: %s)",
-    async (available) => {
+  it.each(["available", "missing", "billing"])(
+    "settles a throttled manual pick (backup: %s)",
+    async (backup) => {
       using suspend = vi.spyOn(sessionSuspension, "suspendSession").mockResolvedValue(undefined);
       const agentDir = installAuthStore(
-        apiKeyStore(["openai"], {
+        apiKeyStore(["openai", "anthropic"], {
           "openai:default": cooldown(Date.now() + 5 * 60_000, "picked"),
+          ...(backup === "billing"
+            ? {
+                "anthropic:default": {
+                  disabledReason: "billing" as const,
+                  disabledUntil: Date.now() + 5 * 60_000,
+                },
+              }
+            : {}),
         }),
       );
       const result = runWithModelFallback({
@@ -1016,10 +1024,10 @@ describe("runWithModelFallback", () => {
         model: "picked",
         modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
         resolveAgentHarnessRuntimeOverride: (provider) =>
-          !available && provider === "anthropic" ? "fixture-missing-harness" : undefined,
+          backup === "missing" && provider === "anthropic" ? "fixture-missing-harness" : undefined,
         run: async (_provider, model) => model,
       });
-      if (available) {
+      if (backup === "available") {
         await expect(result).resolves.toMatchObject({
           result: "backup",
           attempts: [{ model: "picked", reason: "rate_limit" }],
