@@ -960,17 +960,31 @@ describe("runWithModelFallback", () => {
     ]);
   });
 
-  it.each([false, true])(
-    "uses real rather than inferred CLI 429 evidence (provider: %s)",
-    async (providerLimited) => {
+  it.each([
+    {
+      label: "local configuration error",
+      candidates: ["Failed to load rate limit configuration"],
+      providerLimited: false,
+    },
+    {
+      label: "provider 429 behind structured summary",
+      candidates: [
+        JSON.stringify({ type: "result", is_error: true, errors: ["CLI command failed"] }),
+        "429 Too Many Requests",
+      ],
+      providerLimited: true,
+    },
+    {
+      label: "Error-prefixed provider 429",
+      candidates: ["Error: 429 Too Many Requests"],
+      providerLimited: true,
+    },
+  ])(
+    "uses real rather than inferred CLI 429 evidence ($label)",
+    async ({ candidates, providerLimited }) => {
       const failure = createCliExitFailoverError({
         context: { provider: "openai", model: "picked" },
-        candidates: providerLimited
-          ? [
-              JSON.stringify({ type: "result", is_error: true, errors: ["CLI command failed"] }),
-              "429 Too Many Requests",
-            ]
-          : ["Failed to load rate limit configuration"],
+        candidates,
         retryEmptyFailure: false,
       });
       const run = recoverAfter(failure);
