@@ -37,6 +37,7 @@ const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 export async function openWorkspace(dir: string) {
   return root(dir, {
     mkdir: false,
+    maxBytes: Number.MAX_SAFE_INTEGER,
     hardlinks: "reject",
     symlinks: "reject",
     mutationSymlinks: "reject",

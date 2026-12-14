@@ -349,3 +349,31 @@ it("retires complete released rows but preserves unknown nested fields byte for 
   }
   expect(await detect()).toBeNull();
 });
+
+it("retires owned files beside a mixed journal over the default read limit", async () => {
+  const archive = filename("events.jsonl.migrated");
+  const recall = JSON.stringify({
+    type: "memory.recall.recorded",
+    timestamp: "2026-01-01T00:00:00Z",
+    query: "ordinary history",
+    resultCount: 1,
+    results: [{ path: "memory/2026-01-01.md", startLine: 1, endLine: 1, score: 0.5 }],
+  });
+  const completion = JSON.stringify({
+    type: "memory.dream.completed",
+    timestamp: "2026-01-01T00:00:00Z",
+    phase: "light",
+    outcome: "completed",
+    lineCount: 0,
+    storageMode: "separate",
+  });
+  const raw = `${completion}\n${`${recall}\n`.repeat(Math.ceil((17 * 1024 * 1024) / recall.length))}`;
+  await fs.writeFile(archive, raw);
+  const legacy = filename("daily-ingestion.json");
+  await fs.writeFile(legacy, '{"version":1,"files":{}}');
+  expect(await detect()).not.toBeNull();
+  await migrate();
+  await expect(fs.stat(legacy)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await fs.readFile(archive, "utf8")).toBe(raw);
+  expect(await detect()).toBeNull();
+});
