@@ -3,7 +3,7 @@ summary: "CLI reference for `openclaw memory` (status/index/reset/search/forget/
 read_when:
   - You want to index or search semantic memory
   - You're debugging memory availability or indexing
-  - You want to promote recalled short-term memory into `MEMORY.md`
+  - You want to preview, apply or roll back a session import
   - You need to delete provenance-tracked memories derived from specific sessions or participants
 title: "Memory"
 doc-schema-version: 1
@@ -397,8 +397,7 @@ The purge removes matching promotion-marker entries and session-reference
 sections from scanned memory files, selected session-corpus lines, and
 selected-session transcript index chunks. It clears associated full-text and
 vector rows, matching short-term state, ingestion seen-hash scopes, and origin
-rows. Matching content is scrubbed from dreaming rewrite backups, rather than
-deleting every backup.
+rows. If an upgrade has not yet removed obsolete Dreaming rewrite backups, Forget scrubs matching content from them.
 
 For a nonempty session selection, Forget also clears the selected agent's entire
 embedding cache, including results retained from unfinished index rebuilds. Those
@@ -407,12 +406,7 @@ index entries remain usable, but later indexing may need to regenerate their
 cached embeddings. The dry-run report includes the whole-cache removal count;
 a dry run or an empty session selection does not clear the cache.
 
-Consolidation preserves origins for replaced promotion markers while retained
-rewrite preimages reference them. Those origins are pruned only after live
-entries, retained preimages, diary excerpts, and indexed snapshots stop referencing the keys.
-New consolidation-history excerpts carry the replacement entry's lineage and
-are removed with it. Their origins remain while the excerpts remain, even
-after backup rotation; diary history has no automatic expiry.
+Previously promoted entries retain their session origins so Forget can still find them after [Dreaming cleanup](/concepts/memory#existing-dreaming-data).
 In a shared workspace, a later purge for another agent also checks its indexed
 snapshots, even when the first purge already removed the shared file content.
 

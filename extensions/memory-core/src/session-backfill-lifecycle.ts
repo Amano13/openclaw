@@ -3,10 +3,6 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
 import {
-  readSessionIngestionState,
-  writeSessionIngestionState,
-} from "./dreaming-ingestion-state.js";
-import {
   deleteMemoryCoreWorkspaceEntry,
   readMemoryCoreWorkspaceEntries,
   SESSION_BACKFILL_REWIND_NAMESPACE,
@@ -18,6 +14,8 @@ import {
   listWorkspaceDirectory,
   readWorkspaceText,
 } from "./memory-workspace-files.js";
+import { readSessionIngestionState, writeSessionIngestionState } from "./session-backfill-state.js";
+import { readSessionEvidence } from "./session-corpus-evidence.js";
 import {
   indexSessionImportItems,
   retainedSessionImportHashes,
@@ -267,6 +265,12 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
   let corpusFiles: ReturnType<typeof listWorkspaceDirectory> | undefined;
   const undated = new Map<string, Promise<ReleasedQuotes>>();
   const prior = await readBackfillHistory(workspaceDir, agentId);
+  const legacyQuotes = Map.groupBy(
+    prior.releasedByHash.size
+      ? (await readSessionEvidence(workspaceDir)).filter(({ value }) => value.manual)
+      : [],
+    ({ value }) => value.source,
+  );
 
   async function matchesRelease(candidate: SessionIngestionCandidate) {
     const { timestampMs, hashes, sqliteScope } = candidate.released;
@@ -286,6 +290,20 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
           possibleDays.add(date.toISOString().slice(0, 10));
         }
       }
+      for (const source of sources) {
+        if (
+          legacyQuotes
+            .get(source)
+            ?.some(
+              ({ key, value }) =>
+                possibleDays.has(value.day) &&
+                key ===
+                  hashMemoryContent(renderSessionCorpusLine(source, value.line, candidate.snippet)),
+            )
+        ) {
+          return true;
+        }
+      }
       for (const day of possibleDays) {
         const corpus = await corpusDay(day);
         for (const source of sources) {
@@ -300,6 +318,23 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
     const scopes = sqliteScope ? [candidate.scope, sqliteScope] : [candidate.scope];
     if (!candidate.sessionOrigin || !scopes.some((scope) => prior.releasedByScope.has(scope))) {
       return false;
+    }
+    for (const scope of scopes) {
+      for (const item of prior.releasedByScope.get(scope) ?? []) {
+        const source = historicalSource(item);
+        if (
+          legacyQuotes
+            .get(source)
+            ?.some(
+              ({ key, value }) =>
+                releasedSessionMessageHash(scope, 0, value.line, candidate.snippet) === item.hash &&
+                key ===
+                  hashMemoryContent(renderSessionCorpusLine(source, value.line, candidate.snippet)),
+            )
+        ) {
+          return true;
+        }
+      }
     }
     const quotes = await getOrCreate(undated, candidate.scope, async () => {
       const index: ReleasedQuotes = new Map();

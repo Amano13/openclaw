@@ -23,12 +23,6 @@ export type ShortTermRecallEntry = {
   provenance?: MemoryEntryProvenance;
 };
 
-export type ShortTermRecallStore = {
-  version: 1;
-  updatedAt: string;
-  entries: Record<string, ShortTermRecallEntry>;
-};
-
 export type ShortTermPhaseSignalEntry = {
   key: string;
   lightHits: number;
@@ -36,16 +30,6 @@ export type ShortTermPhaseSignalEntry = {
   lastLightAt?: string;
   lastRemAt?: string;
   lastRemConsideredAt?: string;
-};
-
-export type ShortTermPhaseSignalStore = {
-  version: 1;
-  updatedAt: string;
-  entries: Record<string, ShortTermPhaseSignalEntry>;
-};
-
-export type ShortTermStoreMeta = {
-  updatedAt: string;
 };
 
 export type ShortTermLockEntry = {

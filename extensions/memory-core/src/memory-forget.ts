@@ -18,15 +18,12 @@ import {
   captureOpenClawAgentDatabaseExecution,
   type OpenClawAgentDatabaseExecution,
 } from "openclaw/plugin-sdk/sqlite-runtime";
-import { readMemoryPreimages } from "./dreaming-consolidation-artifacts.js";
 import { DREAMS_FILENAMES } from "./dreaming-dreams-file.js";
 import {
-  readSessionIngestionState,
-  writeSessionIngestionState,
-} from "./dreaming-ingestion-state.js";
-import {
   DREAMING_MEMORY_BACKUP_NAMESPACE,
+  deleteMemoryCoreWorkspaceEntry,
   SHORT_TERM_RECALL_NAMESPACE,
+  SHORT_TERM_PHASE_SIGNAL_NAMESPACE,
   readMemoryCoreWorkspaceEntries,
   writeMemoryCoreWorkspaceEntries,
 } from "./dreaming-state.js";
@@ -53,9 +50,10 @@ import {
 } from "./memory-workspace-files.js";
 import { withMemoryWorkspaceLock } from "./memory-workspace-lock.js";
 import { isMemorySessionIndexable } from "./memory/manager-session-sync-state.js";
+import { readSessionIngestionState, writeSessionIngestionState } from "./session-backfill-state.js";
+import { readSessionEvidence, SESSION_EVIDENCE_NAMESPACE } from "./session-corpus-evidence.js";
 import { SESSION_CORPUS_RELATIVE_DIR } from "./session-ingestion.js";
 import { hashMemoryContent } from "./short-term-promotion-memory-write.js";
-import { readPhaseSignalStore, writePhaseSignalStore } from "./short-term-promotion-store.js";
 import type { ShortTermRecallEntry } from "./short-term-promotion-types.js";
 
 type MemoryForgetParams = {
@@ -187,9 +185,20 @@ async function forgetWorkspaceMemory(
     }
   }
 
+  const linked = (await readSessionEvidence(workspaceDir)).filter(({ value }) =>
+    referencesSession(value.source, params.agentId, sessionIds),
+  );
+  const quotedLines = new Set(linked.flatMap(({ value }) => value.quotedLines));
   const memoryRewrites: MemoryRewrite[] = [];
   const scrub = (content: string) =>
-    scrubMemoryContent({ content, entryKeys, sessionIds, corpusSnippets, agentId: params.agentId });
+    scrubMemoryContent({
+      content,
+      entryKeys,
+      sessionIds,
+      corpusSnippets,
+      quotedLines,
+      agentId: params.agentId,
+    });
   let removedMemoryEntries = 0;
   let removedMemoryLines = 0;
   const memoryFiles = await listWorkspaceMemoryFiles(
@@ -223,7 +232,6 @@ async function forgetWorkspaceMemory(
     }
   }
 
-  const nowIso = new Date().toISOString();
   const [
     shortTermEntries,
     phaseSignals,
@@ -236,9 +244,12 @@ async function forgetWorkspaceMemory(
       namespace: SHORT_TERM_RECALL_NAMESPACE,
       workspaceDir,
     }),
-    readPhaseSignalStore(workspaceDir, nowIso),
+    readMemoryCoreWorkspaceEntries({ workspaceDir, namespace: SHORT_TERM_PHASE_SIGNAL_NAMESPACE }),
     readSessionIngestionState(workspaceDir),
-    readMemoryPreimages(workspaceDir),
+    readMemoryCoreWorkspaceEntries<{ createdAt: string; content: string; contentHash: string }>({
+      workspaceDir,
+      namespace: DREAMING_MEMORY_BACKUP_NAMESPACE,
+    }),
     listMemoryArtifactProvenance({ workspaceDir }),
     listSessionTranscriptCorpusEntriesForAgent(params.agentId, {
       config: params.cfg,
@@ -266,14 +277,13 @@ async function forgetWorkspaceMemory(
       !referencesSession(`${value.path}\n${value.snippet}`, params.agentId, sessionIds),
   );
   const retainedShortTermSet = new Set(retainedShortTerm);
+  const removedShortTerm = shortTermEntries.filter((entry) => !retainedShortTermSet.has(entry));
   const removedShortTermKeys = new Set(
-    shortTermEntries
-      .filter((entry) => !retainedShortTermSet.has(entry))
-      .flatMap(({ key, value }) => [key, value.key]),
+    removedShortTerm.flatMap(({ key, value }) => [key, value.key]),
   );
-  const removedPhaseSignalKeys = Object.keys(phaseSignals.entries).filter(
-    (key) => entryKeys.has(key) || removedShortTermKeys.has(key),
-  );
+  const removedPhaseSignalKeys = phaseSignals
+    .map(({ key }) => key)
+    .filter((key) => entryKeys.has(key) || removedShortTermKeys.has(key));
   const retainedSeenMessages = Object.entries(ingestionState.seenMessages).filter(
     ([scope]) => !referencesSession(scope, params.agentId, sessionIds),
   );
@@ -447,18 +457,18 @@ async function forgetWorkspaceMemory(
   if (!purged) {
     return { kind: "reprepare" };
   }
-  if (removedPhaseSignalKeys.length > 0) {
-    for (const key of removedPhaseSignalKeys) {
-      delete phaseSignals.entries[key];
-    }
-    phaseSignals.updatedAt = nowIso;
-    await writePhaseSignalStore(workspaceDir, phaseSignals);
-  }
-  if (retainedShortTerm.length !== shortTermEntries.length) {
-    await writeMemoryCoreWorkspaceEntries({
-      namespace: SHORT_TERM_RECALL_NAMESPACE,
+  for (const key of removedPhaseSignalKeys) {
+    await deleteMemoryCoreWorkspaceEntry({
       workspaceDir,
-      entries: retainedShortTerm,
+      namespace: SHORT_TERM_PHASE_SIGNAL_NAMESPACE,
+      key,
+    });
+  }
+  for (const { key } of removedShortTerm) {
+    await deleteMemoryCoreWorkspaceEntry({
+      workspaceDir,
+      namespace: SHORT_TERM_RECALL_NAMESPACE,
+      key,
     });
   }
   if (
@@ -501,5 +511,12 @@ async function forgetWorkspaceMemory(
         input: { agentId: params.agentId, entryKeys: [...entryKeys] },
       }),
   );
+  for (const { key } of linked) {
+    await deleteMemoryCoreWorkspaceEntry({
+      workspaceDir,
+      namespace: SESSION_EVIDENCE_NAMESPACE,
+      key,
+    });
+  }
   return { kind: "complete", report };
 }

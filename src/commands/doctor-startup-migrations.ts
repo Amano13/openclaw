@@ -14,6 +14,7 @@ export type DoctorStartupMigration = {
   pending: "work" | "none" | "undecidable";
   databasePaths: readonly string[];
   fileTargets?: readonly { path: string; engine: "file" }[];
+  prepareBackup?: () => Promise<DoctorStartupMigrationResult>;
   apply: () => Promise<DoctorStartupMigrationResult>;
 };
 
@@ -33,6 +34,7 @@ export async function planDoctorStartupMigrations(params: {
       }),
     }));
   }
+  const { planRetiredMemoryStartup } = await import("./doctor-retired-memory.js");
   const databasePath = resolveOpenClawStateSqlitePath(env);
   const selection = await readCronStoreSelectionForDoctor(cfg, env);
   const storePath = selection.status === "ready" ? selection.storePath : undefined;
@@ -47,6 +49,7 @@ export async function planDoctorStartupMigrations(params: {
       ? "work"
       : "none";
   return [
+    await planRetiredMemoryStartup(cfg, env),
     {
       id: "cron-payloads",
       pending: payloadPending,

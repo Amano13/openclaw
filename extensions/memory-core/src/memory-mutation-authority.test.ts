@@ -8,12 +8,11 @@ import {
 import { collectErrorGraphCandidates } from "openclaw/plugin-sdk/error-runtime";
 import * as sessionCorpus from "openclaw/plugin-sdk/memory-core-host-engine-sessions";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { writeDreamsFileAtomic } from "./dreaming-dreams-file.js";
 import {
   SHORT_TERM_LOCK_MAX_ENTRIES,
   SHORT_TERM_LOCK_NAMESPACE,
   memoryCoreWorkspaceStateKey,
-  DREAMING_SESSION_INGESTION_FILES_NAMESPACE,
+  SESSION_BACKFILL_FILES_NAMESPACE,
   openMemoryCoreStateStore,
   readMemoryCoreWorkspaceEntries,
   writeMemoryCoreWorkspaceEntry,
@@ -23,13 +22,13 @@ import { memoryOrigin } from "./memory-forget.suite.test-support.js";
 import { createMemoryForgetFixture } from "./memory-forget.test-helpers.js";
 import { withMemoryMutationAuthority } from "./memory-mutation-authority.js";
 import { executeSessionBackfillBatch } from "./session-backfill.js";
-import { appendSessionCorpusLines, appendSessionCorpusText } from "./session-ingestion.js";
 import { seedCanonicalTranscript } from "./session-ingestion.test-support.js";
+import { commitMemoryContent } from "./short-term-promotion-memory-write.js";
 import { resetMemoryCoreStateForTests } from "./test-helpers.js";
 
 let fixture: Awaited<ReturnType<typeof createMemoryForgetFixture>>;
 let workspace: string;
-const namespace = DREAMING_SESSION_INGESTION_FILES_NAMESPACE;
+const namespace = SESSION_BACKFILL_FILES_NAMESPACE;
 const read = (file: string) => fs.readFile(file, "utf8");
 const active = () => {};
 function revocableOwner() {
@@ -62,53 +61,41 @@ afterAll(async () => {
 });
 
 describe("memory mutation authority at durable effects", () => {
-  it.each(["diary", "corpus"] as const)(
-    "carries the captured %s authority to remote dispatch",
-    async (kind) => {
-      let captured: (() => void) | undefined;
-      const memoryFiles = createWorkspaceMemoryFileClient({
-        workspaceDir: workspace,
-        remoteWorkspaceDir: "/node",
-        signal: new AbortController().signal,
-        request: async (_request, _signal, assertCurrent) => {
-          captured = assertCurrent;
-          return JSON.stringify({ result: 0 });
-        },
-        subscribe: async () => {},
-      });
-      const unexpected = async (): Promise<never> => {
-        throw new Error("unexpected bridge call");
-      };
-      const unregister = registerAgentWorkspaceAccess(workspace, {
-        memoryFiles,
-        bridge: { readFile: unexpected, writeFile: unexpected, stat: unexpected },
-      });
-      try {
-        await withMemoryMutationAuthority(active, async () => {
-          if (kind === "diary") {
-            await writeDreamsFileAtomic(path.join(workspace, "DREAMS.md"), "entry\n", workspace);
-          } else {
-            const day = "2026-01-02";
-            const provenance = {
-              originClass: "owner",
-              sessionKind: "interactive",
-              observedAt: 1_000,
-            } as const;
-            await appendSessionCorpusLines({
-              workspaceDir: workspace,
-              day,
-              lines: [{ day, snippet: "entry", rendered: "entry", provenance }],
-            });
-          }
-          expect(captured).toBeTypeOf("function");
-          expect(() => captured!()).not.toThrow();
+  it("carries the captured memory write authority to remote dispatch", async () => {
+    let captured: (() => void) | undefined;
+    const memoryFiles = createWorkspaceMemoryFileClient({
+      workspaceDir: workspace,
+      remoteWorkspaceDir: "/node",
+      signal: new AbortController().signal,
+      request: async (_request, _signal, assertCurrent) => {
+        captured = assertCurrent;
+        return JSON.stringify({ result: 0 });
+      },
+      subscribe: async () => {},
+    });
+    const unexpected = async (): Promise<never> => {
+      throw new Error("unexpected bridge call");
+    };
+    const unregister = registerAgentWorkspaceAccess(workspace, {
+      memoryFiles,
+      bridge: { readFile: unexpected, writeFile: unexpected, stat: unexpected },
+    });
+    try {
+      await withMemoryMutationAuthority(active, async () => {
+        await commitMemoryContent({
+          workspaceDir: workspace,
+          filePath: path.join(workspace, "MEMORY.md"),
+          content: "entry\n",
+          tempPrefix: "memory",
         });
-        expect(() => captured!()).toThrow("Memory mutation authority is closed");
-      } finally {
-        unregister();
-      }
-    },
-  );
+        expect(captured).toBeTypeOf("function");
+        expect(() => captured!()).not.toThrow();
+      });
+      expect(() => captured!()).toThrow("Memory mutation authority is closed");
+    } finally {
+      unregister();
+    }
+  });
 
   it("keeps a captured SQLite store bound to the invocation that opened it", async () => {
     const openStore = () =>
@@ -127,7 +114,7 @@ describe("memory mutation authority at durable effects", () => {
     expect(await openStore().lookup("retained-store")).toBe("accepted");
   });
 
-  it.each(["state", "diary", "corpus", "origin"] as const)(
+  it.each(["state", "memory", "origin"] as const)(
     "rechecks authority after preparation before writing %s",
     async (kind) => {
       const file = path.join(workspace, `${kind}.txt`);
@@ -144,11 +131,9 @@ describe("memory mutation authority at durable effects", () => {
         const writing =
           kind === "state"
             ? writeMemoryCoreWorkspaceEntry({ ...state, value: "revoked" })
-            : kind === "diary"
-              ? writeDreamsFileAtomic(file, "revoked\n")
-              : kind === "corpus"
-                ? appendSessionCorpusText(file, "revoked\n")
-                : recordMemoryEntryOrigins({ agentId: "main", origins: [origin("revoked")] });
+            : kind === "memory"
+              ? commitMemoryContent({ filePath: file, content: "revoked\n", tempPrefix: "memory" })
+              : recordMemoryEntryOrigins({ agentId: "main", origins: [origin("revoked")] });
         owner.setCurrent(false);
         await writing;
       }).catch((error: unknown) => error);
@@ -214,29 +199,4 @@ describe("memory mutation authority at durable effects", () => {
     expect(await read(excerpts)).toContain("Always use green tea for the weekly review.");
     expect(await locks.lookup(memoryCoreWorkspaceStateKey(backfillWorkspace))).toBeUndefined();
   });
-
-  it.each(["hardlink", "parent symlink"] as const)(
-    "refuses a guarded corpus append through a %s without changing its target",
-    async (kind) => {
-      const directory = path.join(workspace, `alias-${kind.replace(" ", "-")}`);
-      await fs.mkdir(directory);
-      const original = path.join(directory, "original.txt");
-      await fs.writeFile(original, "accepted corpus\n");
-      let alias: string;
-      if (kind === "hardlink") {
-        alias = path.join(directory, "alias.txt");
-        await fs.link(original, alias);
-      } else {
-        const link = path.join(workspace, "linked-corpus-directory");
-        await fs.symlink(directory, link, "junction");
-        alias = path.join(link, "original.txt");
-      }
-      await expect(
-        withMemoryMutationAuthority(active, () =>
-          appendSessionCorpusText(alias, "must not append\n"),
-        ),
-      ).rejects.toThrow();
-      expect(await read(original)).toBe("accepted corpus\n");
-    },
-  );
 });

@@ -23,11 +23,11 @@
   "doctorContract": {
     "stateMigrations": [
       {
-        "id": "memory-core-host-events-jsonl-to-sqlite",
-        "doctorOnly": true
+        "id": "memory-core-retired-dreaming-state"
       },
       {
-        "id": "memory-core-dreams-json-to-sqlite"
+        "id": "memory-core-host-events-jsonl-to-sqlite",
+        "doctorOnly": true
       },
       {
         "id": "memory-core-dreaming-cron",

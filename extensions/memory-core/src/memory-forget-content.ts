@@ -1,3 +1,4 @@
+import { sha256Hex } from "openclaw/plugin-sdk/node-crypto-runtime";
 import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 import { escapeRegExp } from "openclaw/plugin-sdk/text-utility-runtime";
 import { indexSessionImportItems } from "./session-import-item.js";
@@ -30,6 +31,7 @@ export function scrubMemoryContent(params: {
   entryKeys: ReadonlySet<string>;
   sessionIds: ReadonlySet<string>;
   corpusSnippets: ReadonlySet<string>;
+  quotedLines?: ReadonlySet<string>;
   agentId: string;
 }): { content: string; removedEntries: number; removedLines: number } {
   const lines = params.content.split("\n");
@@ -66,7 +68,11 @@ export function scrubMemoryContent(params: {
       }
       continue;
     }
-    if (corpusSnippets.some((snippet) => lines[index]?.includes(snippet))) {
+    if (
+      (params.quotedLines?.size &&
+        params.quotedLines.has(sha256Hex(lines[index]!.replace(/\r$/u, "")))) ||
+      corpusSnippets.some((snippet) => lines[index]?.includes(snippet))
+    ) {
       lines.splice(index, 1);
       removedLines += 1;
       index -= 1;

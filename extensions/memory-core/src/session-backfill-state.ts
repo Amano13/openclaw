@@ -4,62 +4,14 @@ import {
   normalizeStringEntries,
 } from "openclaw/plugin-sdk/string-coerce-runtime";
 import {
-  DREAMING_DAILY_INGESTION_NAMESPACE,
-  DREAMING_SESSION_INGESTION_FILES_NAMESPACE,
-  DREAMING_SESSION_INGESTION_SEEN_NAMESPACE,
+  SESSION_BACKFILL_FILES_NAMESPACE,
+  SESSION_BACKFILL_SEEN_NAMESPACE,
   readMemoryCoreWorkspaceEntries,
   SESSION_SEEN_HASHES_PER_CHUNK,
   writeMemoryCoreWorkspaceEntries,
 } from "./dreaming-state.js";
 
-export const DAILY_MEMORY_FILENAME_RE = /^(\d{4}-\d{2}-\d{2})(?:-[^/]+)?\.md$/i;
-
-export type DailyMemoryFile = {
-  fileName: string;
-  day: string;
-  canonical: boolean;
-};
-
-export function parseDailyMemoryFileName(fileName: string): DailyMemoryFile | null {
-  const match = fileName.match(DAILY_MEMORY_FILENAME_RE);
-  const day = match?.[1];
-  return day
-    ? {
-        fileName,
-        day,
-        canonical: fileName.toLowerCase() === `${day}.md`,
-      }
-    : null;
-}
-
-export function compareDailyMemoryFilesByNewestDay(
-  left: DailyMemoryFile,
-  right: DailyMemoryFile,
-): number {
-  const dayOrder = right.day.localeCompare(left.day);
-  if (dayOrder !== 0) {
-    return dayOrder;
-  }
-  if (left.canonical !== right.canonical) {
-    return left.canonical ? -1 : 1;
-  }
-  return left.fileName.localeCompare(right.fileName);
-}
-
-const MEMORY_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 export const SESSION_INGESTION_MAX_TRACKED_MESSAGES_PER_SESSION = 4096;
-
-export type DailyIngestionFileState = {
-  mtimeMs: number;
-  size: number;
-  lastDreamingDayIngested?: string;
-};
-
-export type DailyIngestionState = {
-  version: 1;
-  files: Record<string, DailyIngestionFileState>;
-};
 
 export type SessionIngestionFileState = {
   markdown?: true;
@@ -77,14 +29,6 @@ export type SessionIngestionState = {
   files: Record<string, SessionIngestionFileState>;
   seenMessages: Record<string, string[]>;
 };
-
-export function normalizeMemoryDay(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const day = value.trim();
-  return MEMORY_DAY_RE.test(day) ? day : undefined;
-}
 
 function normalizeIngestionFiles<T extends object>(
   entries: Array<{ key: string; value: unknown }>,
@@ -110,39 +54,16 @@ function normalizeIngestionFiles<T extends object>(
   return files;
 }
 
-export async function readDailyIngestionState(workspaceDir: string): Promise<DailyIngestionState> {
-  const entries = await readMemoryCoreWorkspaceEntries<unknown>({
-    namespace: DREAMING_DAILY_INGESTION_NAMESPACE,
-    workspaceDir,
-  });
-  const files = normalizeIngestionFiles(entries, (file) => {
-    const lastDreamingDayIngested = normalizeMemoryDay(file.lastDreamingDayIngested);
-    return lastDreamingDayIngested ? { lastDreamingDayIngested } : {};
-  });
-  return { version: 1, files };
-}
-
-export async function writeDailyIngestionState(
-  workspaceDir: string,
-  state: DailyIngestionState,
-): Promise<void> {
-  await writeMemoryCoreWorkspaceEntries({
-    namespace: DREAMING_DAILY_INGESTION_NAMESPACE,
-    workspaceDir,
-    entries: Object.entries(state.files).map(([key, value]) => ({ key, value })),
-  });
-}
-
 export async function readSessionIngestionState(
   workspaceDir: string,
 ): Promise<SessionIngestionState> {
   const [files, seenChunks] = await Promise.all([
     readMemoryCoreWorkspaceEntries<SessionIngestionFileState>({
-      namespace: DREAMING_SESSION_INGESTION_FILES_NAMESPACE,
+      namespace: SESSION_BACKFILL_FILES_NAMESPACE,
       workspaceDir,
     }),
     readMemoryCoreWorkspaceEntries<{ scope: string; index: number; hashes: string[] }>({
-      namespace: DREAMING_SESSION_INGESTION_SEEN_NAMESPACE,
+      namespace: SESSION_BACKFILL_SEEN_NAMESPACE,
       workspaceDir,
     }),
   ]);
@@ -202,12 +123,12 @@ export async function writeSessionIngestionState(
   );
   const writes = [
     writeMemoryCoreWorkspaceEntries({
-      namespace: DREAMING_SESSION_INGESTION_FILES_NAMESPACE,
+      namespace: SESSION_BACKFILL_FILES_NAMESPACE,
       workspaceDir,
       entries: Object.entries(state.files).map(([key, value]) => ({ key, value })),
     }),
     writeMemoryCoreWorkspaceEntries({
-      namespace: DREAMING_SESSION_INGESTION_SEEN_NAMESPACE,
+      namespace: SESSION_BACKFILL_SEEN_NAMESPACE,
       workspaceDir,
       entries: seenEntries,
     }),

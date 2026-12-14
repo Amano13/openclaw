@@ -678,17 +678,16 @@ Changing this list changes the index scope: the next memory search or sync rebui
 automatically and drops rows for excluded files, which can re-embed content (see the warning under
 [Provider selection](/reference/memory-config#provider-selection)).
 `openclaw memory index --agent <id>` rebuilds on demand. Exclusions apply to search indexing and
-file watching only: they do not delete source files, block `memory_get` reads, or change which
-files are eligible for short-term recall/promotion.
+file watching only: they do not delete source files or block `memory_get` reads.
 
 For shared notes, keep each workspace's `memory/` directory local and add the shared directory's
 resolved filesystem path to `extraPaths`. This setting indexes notes; it does not authorize legacy host-event
 migration through a symlink.
 
 If `openclaw doctor --fix` reports an unsafe Memory Core host-event source, check the named path and
-permissions. Back up the legacy journal before replacing any symlink. To import it, preserve its
+permissions. Back up the legacy journal before replacing any symlink. To import ordinary recall events, preserve its
 contents at `memory/.dreams/events.jsonl` as a regular file under regular directories inside the intended
-workspace, then rerun `openclaw doctor --fix`. Doctor leaves rejected sources untouched. A symlink to
+workspace, then rerun `openclaw doctor --fix`. Doctor skips retired Dreaming events and leaves rejected sources untouched. A symlink to
 the workspace root itself is supported. Symlinks below that root are refused when a legacy event
 source, import claim, or migrated archive is present; directories without those sources need no repair.
 

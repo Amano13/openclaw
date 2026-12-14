@@ -1,10 +1,5 @@
 import path from "node:path";
 import { listSessionTranscriptCorpusEntriesForAgent } from "openclaw/plugin-sdk/memory-core-host-engine-sessions";
-import {
-  readSessionIngestionState,
-  writeSessionIngestionState,
-  type SessionIngestionFileState,
-} from "./dreaming-ingestion-state.js";
 import { findForgottenMemorySessionIds } from "./memory-entry-origins.js";
 import { withMemoryMutationAuthority } from "./memory-mutation-authority.js";
 import { withMemoryWorkspaceLock } from "./memory-workspace-lock.js";
@@ -23,6 +18,11 @@ import {
   rewindSessionBackfillIngestionState,
 } from "./session-backfill-lifecycle.js";
 import { normalizeSessionBackfillSelection } from "./session-backfill-selection.js";
+import {
+  readSessionIngestionState,
+  writeSessionIngestionState,
+  type SessionIngestionFileState,
+} from "./session-backfill-state.js";
 import {
   SESSION_INGESTION_MAX_MESSAGES_PER_SWEEP,
   foreignSessionIngestionSource,

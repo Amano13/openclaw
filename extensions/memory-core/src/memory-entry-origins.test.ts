@@ -16,7 +16,6 @@ import {
 } from "openclaw/plugin-sdk/sqlite-runtime-testing";
 import { runSqliteImmediateTransactionSync } from "openclaw/plugin-sdk/sqlite-worker-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readMemoryPreimages, storeMemoryPreimage } from "./dreaming-consolidation-artifacts.js";
 import { readMemoryOriginsInWorker } from "./memory-entry-origin-reads.js";
 import { deleteMemoryEntryOriginsInDatabase } from "./memory-entry-origins-delete.js";
 import {
@@ -387,7 +386,7 @@ describe("memory entry origins", () => {
   });
 
   it.each(["DREAMS.md"])(
-    "retains diary-only lineage in %s after backup rotation",
+    "preserves %s, indexed and retained origins when retiring staged claims",
     async (diaryName) => {
       const workspaceDir = path.join(stateDir, "workspace");
       await fs.mkdir(workspaceDir);
@@ -397,14 +396,6 @@ describe("memory entry origins", () => {
         `${buildPromotionMarker("diary")}\n- Retained diary excerpt.\n`,
       );
       const retainedEntryKeys = new Set(["current", "staged"]);
-      const save = (keys: string[], nowMs: number) =>
-        storeMemoryPreimage({
-          workspaceDir,
-          agentIds: ["main"],
-          content: keys.map((key) => `${buildPromotionMarker(key)}\n- ${key}`).join("\n"),
-          retainedEntryKeys,
-          nowMs,
-        });
       await record(
         ["current", "diary", "expired", "indexed", "shared", "staged"].map((key) =>
           origin(key, key),
@@ -419,23 +410,11 @@ describe("memory entry origins", () => {
         "older-memory-hash",
         `# Memory\n${buildPromotionMarker("indexed")}`,
       );
-      await save(["diary", "expired", "indexed", "shared", "staged"], 1_000);
-      await save(["shared"], 2_000);
-      for (let index = 3; index <= 9; index += 1) {
-        await save(["current"], index * 1_000);
-      }
-      expect(await readMemoryPreimages(workspaceDir)).toHaveLength(8);
-      expect((await list()).map((entry) => entry.entryKey)).toEqual([
-        "current",
-        "diary",
-        "indexed",
-        "shared",
-        "staged",
-      ]);
-
-      await save(["current"], 10_000);
-
-      expect(await readMemoryPreimages(workspaceDir)).toHaveLength(8);
+      await prune(
+        ["diary", "expired", "indexed", "shared", "staged", "current"],
+        retainedEntryKeys,
+        workspaceDir,
+      );
       expect((await list()).map((entry) => entry.entryKey)).toEqual([
         "current",
         "diary",

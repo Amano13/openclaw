@@ -18,7 +18,6 @@ import { closeOpenClawAgentDatabasesAsync } from "openclaw/plugin-sdk/sqlite-run
 import { awaitGateBeforeSettlement } from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMemorySessionBackfillCli } from "./cli-session-backfill.js";
-import * as ingestionState from "./dreaming-ingestion-state.js";
 import {
   clearMemoryCoreWorkspaceNamespace,
   readMemoryCoreWorkspaceEntries,
@@ -26,6 +25,7 @@ import {
   SESSION_BACKFILL_REWIND_NAMESPACE,
 } from "./dreaming-state.js";
 import { registerSessionBackfillGatewayMethods } from "./session-backfill-gateway.js";
+import * as ingestionState from "./session-backfill-state.js";
 import { executeSessionBackfillBatch, runSessionBackfill } from "./session-backfill.js";
 import { releasedSessionMessageHash } from "./session-ingestion.js";
 import {

@@ -1,0 +1,91 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
+import type { root } from "openclaw/plugin-sdk/memory-core-host-engine-fs";
+import type { PluginDoctorStateMigrationContext } from "openclaw/plugin-sdk/runtime-doctor-migrations";
+import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
+import { memoryCoreWorkspaceStateKey } from "../dreaming-state.js";
+
+function missing(error: unknown) {
+  if (["ENOENT", "not-found"].includes(extractErrorCode(error) ?? "")) {
+    return undefined;
+  }
+  throw error;
+}
+const titles = { light: "Light Sleep", rem: "REM Sleep" };
+const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+export function reportReview(workspaceDir: string, context: PluginDoctorStateMigrationContext) {
+  const store = context.openPluginStateKeyedStore<string>({
+    namespace: "memory-report-review",
+    maxEntries: 10000,
+    overflowPolicy: "reject-new",
+  });
+  const prefix = `${memoryCoreWorkspaceStateKey(workspaceDir)}:`;
+  return {
+    async capture(files: Awaited<ReturnType<typeof root>>, event: unknown, recordedAt: number) {
+      if (
+        !isRecord(event) ||
+        event.type !== "memory.dream.completed" ||
+        event.outcome !== "completed" ||
+        (event.phase !== "light" && event.phase !== "rem") ||
+        event.storageTruncated ||
+        typeof event.reportPath !== "string" ||
+        !Number.isFinite(recordedAt)
+      ) {
+        return;
+      }
+      const name = path.basename(event.reportPath);
+      const relative = `memory/dreaming/${event.phase}/${name}`;
+      if (
+        !/^\d{4}-\d{2}-\d{2}\.md$/u.test(name) ||
+        event.reportPath !== path.join(workspaceDir, relative) ||
+        event.inlinePath !== path.join(workspaceDir, "memory", name)
+      ) {
+        return;
+      }
+      const file = await files.read(relative).catch(missing);
+      if (!file || file.stat.mtimeMs >= recordedAt + 1) {
+        return;
+      }
+      const daily = await files.readText(`memory/${name}`).catch(missing);
+      const title = titles[event.phase];
+      const parts = daily?.split(`## ${title}\n<!-- openclaw:dreaming:${event.phase}:start -->\n`);
+      if (parts?.length !== 2 || !parts[1]) {
+        return;
+      }
+      const block = parts[1].split(`\n<!-- openclaw:dreaming:${event.phase}:end -->`);
+      if (block.length === 2 && file.buffer.equals(Buffer.from(`# ${title}\n\n${block[0]}\n`))) {
+        await store.registerIfAbsent(prefix + relative, digest(file.buffer));
+      }
+    },
+    async pending() {
+      const reports = new Map<string, string>();
+      const entries = store.entriesInKeyRange
+        ? await store.entriesInKeyRange({
+            keyStartInclusive: prefix,
+            keyEndExclusive: prefix.slice(0, -1) + ";",
+            limit: 10000,
+            order: "asc",
+          })
+        : await store.entries();
+      for (const { key, value } of entries) {
+        const relative = key.slice(prefix.length);
+        if (
+          key.startsWith(prefix) &&
+          /^memory\/dreaming\/(light|rem)\/\d{4}-\d{2}-\d{2}\.md$/u.test(relative) &&
+          /^[a-f0-9]{64}$/u.test(value)
+        ) {
+          reports.set(relative, value);
+        }
+      }
+      return reports;
+    },
+    async settle(relative: string, hash: string) {
+      if (!store.deleteIfEqual) {
+        throw new Error("Report review requires conditional state deletion");
+      }
+      await store.deleteIfEqual(prefix + relative, hash);
+    },
+  };
+}

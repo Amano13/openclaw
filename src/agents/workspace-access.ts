@@ -161,9 +161,9 @@ export function registerAgentWorkspaceAccess(
               mkdir: guardMemoryCall(maintenance.mkdir.bind(maintenance)),
               rename: guardMemoryCall(maintenance.rename.bind(maintenance)),
               resolveWritePath: guardMemoryCall(maintenance.resolveWritePath.bind(maintenance)),
-              async commitContent(params) {
+              async commitContent(params, assertOwner) {
                 assertMemoryCurrent();
-                await maintenance.commitContent(params);
+                await maintenance.commitContent(params, assertOwner);
                 try {
                   assertMemoryCurrent();
                 } catch (cause) {
@@ -176,11 +176,7 @@ export function registerAgentWorkspaceAccess(
                   );
                 }
               },
-              resolveDreamsPath: guardMemoryCall(maintenance.resolveDreamsPath.bind(maintenance)),
               readDreams: guardMemoryCall(maintenance.readDreams.bind(maintenance)),
-              writeDreams: guardMemoryCall(maintenance.writeDreams.bind(maintenance)),
-              replaceReport: guardMemoryCall(maintenance.replaceReport.bind(maintenance)),
-              appendCorpus: guardMemoryCall(maintenance.appendCorpus.bind(maintenance)),
             }),
           }
         : {}),

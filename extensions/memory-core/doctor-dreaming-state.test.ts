@@ -2,201 +2,204 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
-import { stateMigrations } from "./doctor-contract-api.js";
+import { planRetiredMemoryState, stateMigrations } from "./doctor-contract-api.js";
 import { useDoctorWorkspace } from "./doctor-contract-api.test-support.js";
-import {
-  readDailyIngestionState,
-  readSessionIngestionState,
-  writeDailyIngestionState,
-} from "./src/dreaming-ingestion-state.js";
 import * as state from "./src/dreaming-state.js";
-import {
-  readPhaseSignalStore,
-  readStore as readRecallStore,
-} from "./src/short-term-promotion-store.js";
+import { memoryHostWorkspacePrefix } from "./src/migration/doctor-host-event-sources.js";
+import { readSessionEvidence } from "./src/session-corpus-evidence.js";
 import { resetMemoryCoreStateForTests } from "./src/test-helpers.js";
 
-const migration = stateMigrations.find((entry) => entry.id === "memory-core-dreams-json-to-sqlite");
+const migration = stateMigrations.find(
+  (entry) => entry.id === "memory-core-retired-dreaming-state",
+);
 if (!migration) {
-  throw new Error("Missing dreaming state migration");
+  throw new Error("Missing Memory Core retirement migration");
 }
-
-let rootDir = "";
-let workspaceDir = "";
 const { fixture, context, params } = useDoctorWorkspace(
-  "openclaw-memory-core-dreaming-",
+  "memory-retirement-",
   resetMemoryCoreStateForTests,
 );
+const input = () => params({ agents: { entries: { main: { workspace: fixture.workspaceDir } } } });
+const filename = (name: string) => path.join(fixture.workspaceDir, "memory/.dreams", name);
+const put = (namespace: string, key: string, value: object, workspaceDir = fixture.workspaceDir) =>
+  state.writeMemoryCoreWorkspaceEntry({ namespace, workspaceDir, key, value });
+const rows = (namespace: string, workspaceDir = fixture.workspaceDir) =>
+  state.readMemoryCoreWorkspaceEntries({ namespace, workspaceDir });
+const migrate = () => migration.migrateLegacyState(input());
+const detect = () => migration.detectLegacyState(input());
+beforeEach(() => state.configureMemoryCoreState(context().openPluginStateKeyedStore));
 
-beforeEach(() => {
-  ({ rootDir, workspaceDir } = fixture);
-  state.configureMemoryCoreState(context().openPluginStateKeyedStore);
-});
-const openStore = (namespace: string) =>
-  context().openPluginStateKeyedStore({ namespace, maxEntries: 50_000 });
-
-const migrationParams = () =>
-  params({ agents: { entries: { main: { workspace: workspaceDir } } } });
-const detect = () => migration.detectLegacyState(migrationParams());
-const migrate = () => migration.migrateLegacyState(migrationParams());
-const put = (namespace: string, key: string, value: object, workspace = workspaceDir) =>
-  state.writeMemoryCoreWorkspaceEntry({ namespace, key, value, workspaceDir: workspace });
-
-async function writeRetiredDreamingFiles(contents: string) {
-  const paths = [
+it("scrubs scoped machine artifacts once without touching other workspaces or manual imports", async () => {
+  const { workspaceDir, rootDir } = fixture;
+  const other = path.join(rootDir, "other");
+  const legacy = [
     "daily-ingestion.json",
     "session-ingestion.json",
     "short-term-recall.json",
     "phase-signals.json",
-  ].map((name) => path.join(workspaceDir, "memory", ".dreams", name));
-  await Promise.all(paths.map((filePath) => fs.writeFile(filePath, contents)));
-  return {
-    paths,
-    async expectUnchanged() {
-      for (const filePath of paths) {
-        await expect(fs.readFile(filePath, "utf8")).resolves.toBe(contents);
-        await expect(fs.access(`${filePath}.migrated`)).rejects.toMatchObject({ code: "ENOENT" });
-      }
-    },
-  };
-}
-
-async function expectNoMigration() {
-  await expect(detect()).resolves.toBeNull();
-  await expect(migrate()).resolves.toEqual({
-    changes: [],
-    warnings: [],
-  });
-}
-
-it("refuses pre-July dreaming JSON without importing or archiving it", async () => {
-  const retired = await writeRetiredDreamingFiles('{"version":1}\n');
-  await put(
-    state.DREAMING_DAILY_INGESTION_NAMESPACE,
-    "memory/2026-07-01.md",
-    { mtimeMs: 1, size: 42 },
-    path.join(rootDir, "another-workspace"),
-  );
-  const result = await migrate();
-  expect(result).toEqual({
-    changes: [],
-    warnings: retired.paths.map((filePath) =>
-      expect.stringContaining(`no longer migrated (${filePath})`),
-    ),
-  });
-  await expect(detect()).resolves.toEqual({
-    preview: result.warnings.map((warning) => `- ${warning}`),
-  });
-  await retired.expectUnchanged();
-  expect(await readDailyIngestionState(workspaceDir)).toEqual({ version: 1, files: {} });
-  expect(await readSessionIngestionState(workspaceDir)).toEqual({
-    version: 3,
-    files: {},
-    seenMessages: {},
-  });
-});
-
-it("preserves July keyed dreaming state when retired JSON files remain", async () => {
-  const retired = await writeRetiredDreamingFiles("{unread retired JSON");
-  const timestamp = "2026-07-01T12:00:00.000Z";
-  const memoryPath = "memory/2026-07-01.md";
-  const key = `memory:${memoryPath}:1:1`;
-  const sessionKey = "main/session.jsonl";
-  const daily = { mtimeMs: 1, size: 42 };
-  const session = {
-    mtimeMs: 2,
-    size: 91,
-    contentHash: "july-hash",
-    lineCount: 3,
-    lastContentLine: 3,
-  };
-  const recall = {
-    key,
-    path: memoryPath,
-    startLine: 1,
-    endLine: 1,
-    source: "memory",
-    snippet: "Move backups to S3 Glacier.",
-    recallCount: 1,
-    totalScore: 0.9,
-    maxScore: 0.9,
-    queryHashes: ["hash-a"],
-    firstRecalledAt: timestamp,
-    lastRecalledAt: timestamp,
-  };
-  const phase = { key, lightHits: 1, remHits: 2, lastLightAt: timestamp, lastRemAt: timestamp };
-  const fixtures = [
-    [state.DREAMING_DAILY_INGESTION_NAMESPACE, memoryPath, daily],
-    [state.DREAMING_SESSION_INGESTION_FILES_NAMESPACE, sessionKey, session],
-    [
-      state.DREAMING_SESSION_INGESTION_SEEN_NAMESPACE,
-      `${sessionKey}:0`,
-      { scope: sessionKey, index: 0, hashes: ["seen-a", "seen-b"] },
-    ],
-    [state.SHORT_TERM_RECALL_NAMESPACE, key, recall],
-    [state.SHORT_TERM_PHASE_SIGNAL_NAMESPACE, key, phase],
-  ] satisfies Array<[string, string, object]>;
-  const normalizedWorkspace = path.resolve(workspaceDir).replace(/\\/g, "/");
-  const workspaceKey = createHash("sha256")
-    .update(process.platform === "win32" ? normalizedWorkspace.toLowerCase() : normalizedWorkspace)
-    .digest("hex");
-  const stores = [];
-  for (const [namespace, id, value] of fixtures) {
-    const store = openStore(namespace);
-    await store.register(`${workspaceKey}:${createHash("sha256").update(id).digest("hex")}`, {
-      version: 1,
-      workspaceKey,
-      workspaceDir: path.resolve(workspaceDir),
-      key: id,
-      value,
-    });
-    stores.push(store);
+    "daily-ingestion.json.migrated",
+  ];
+  for (const name of legacy) {
+    await fs.writeFile(
+      filename(name),
+      JSON.stringify({ version: 1, [name.includes("ingestion") ? "files" : "entries"]: {} }),
+    );
   }
-  const before = await Promise.all(stores.map((store) => store.entries()));
-  await expectNoMigration();
-  expect(await Promise.all(stores.map((store) => store.entries()))).toEqual(before);
-  await retired.expectUnchanged();
-  expect((await readDailyIngestionState(workspaceDir)).files[memoryPath]).toEqual(daily);
-  expect(await readSessionIngestionState(workspaceDir)).toEqual({
-    version: 3,
-    files: { [sessionKey]: session },
-    seenMessages: { [sessionKey]: ["seen-a", "seen-b"] },
+  const namespaces = [
+    "dreaming-daily-ingestion",
+    "dreaming-session-ingestion-files",
+    "dreaming-session-ingestion-seen",
+    state.SHORT_TERM_RECALL_NAMESPACE,
+    state.SHORT_TERM_PHASE_SIGNAL_NAMESPACE,
+    state.DREAMING_MEMORY_BACKUP_NAMESPACE,
+  ];
+  for (const namespace of namespaces) {
+    await put(namespace, "old", { version: 1 });
+    await put(namespace, "other", { version: 1 }, other);
+  }
+  await put(state.SHORT_TERM_META_NAMESPACE, "phase", { updatedAt: "2026-02-01" });
+  await put(state.SHORT_TERM_META_NAMESPACE, "other", { version: 1 });
+  await put("legacy-dreaming-source-acknowledgements", "legacy-source:daily ingestion", {
+    sha256: "a".repeat(64),
   });
-  const { entries: recalls } = await readRecallStore(workspaceDir, timestamp);
-  const { entries: phases } = await readPhaseSignalStore(workspaceDir, timestamp);
-  expect(recalls[key]).toMatchObject(recall);
-  expect(phases[key]).toMatchObject(phase);
-  const updated = { mtimeMs: 3, size: 43 };
-  await writeDailyIngestionState(workspaceDir, {
+  await put(state.SESSION_BACKFILL_REWIND_NAMESPACE, "manual", {
     version: 1,
-    files: { [memoryPath]: updated },
+    agentId: "main",
+    candidates: [],
   });
-  expect((await readDailyIngestionState(workspaceDir)).files[memoryPath]).toEqual(updated);
+  await put(state.SESSION_BACKFILL_FILES_NAMESPACE, "manual", {
+    markdown: true,
+    lastContentLine: 2,
+  });
+  const memory = path.join(workspaceDir, "MEMORY.md");
+  await fs.writeFile(memory, "Promoted and saved.\n");
+  await fs.writeFile(path.join(workspaceDir, "DREAMS.md"), "My editable notes.\n");
+  expect(await detect()).not.toBeNull();
+  expect(await rows(namespaces[0]!)).toHaveLength(1);
+  expect((await migrate()).changes).toHaveLength(1);
+  for (const name of legacy) {
+    await expect(fs.stat(filename(name))).rejects.toMatchObject({ code: "ENOENT" });
+  }
+  expect(await fs.readdir(filename("."))).toEqual([]);
+  for (const namespace of namespaces) {
+    expect(await rows(namespace)).toEqual([]);
+    expect(await rows(namespace, other)).toHaveLength(1);
+  }
+  expect(await rows(state.SHORT_TERM_META_NAMESPACE)).toEqual([
+    { key: "other", value: { version: 1 } },
+  ]);
+  expect(await rows("legacy-dreaming-source-acknowledgements")).toEqual([]);
+  expect(await rows(state.SESSION_BACKFILL_REWIND_NAMESPACE)).toHaveLength(1);
+  expect(await rows(state.SESSION_BACKFILL_FILES_NAMESPACE)).toHaveLength(1);
+  expect(await fs.readFile(memory, "utf8")).toBe("Promoted and saved.\n");
+  expect(await fs.readFile(path.join(workspaceDir, "DREAMS.md"), "utf8")).toBe(
+    "My editable notes.\n",
+  );
+  expect(await detect()).toBeNull();
+  expect(await migrate()).toEqual({ changes: [], warnings: [] });
 });
 
-it("recognizes empty canonical stores only when their existing markers distinguish them", async () => {
-  const retired = await writeRetiredDreamingFiles("{retained rollback bytes");
-  for (const key of ["recall", "phase"]) {
-    await put(state.SHORT_TERM_META_NAMESPACE, key, { updatedAt: "2026-07-01T12:00:00.000Z" });
-  }
-  const acknowledgementNamespace = "legacy-dreaming-source-acknowledgements";
-  for (const label of ["daily ingestion", "session ingestion"]) {
-    await put(acknowledgementNamespace, `legacy-source:${label}`, { sha256: "a".repeat(64) });
-  }
-  const acknowledgements = openStore(acknowledgementNamespace);
-  const before = await acknowledgements.entries();
-  await expectNoMigration();
-  expect(await acknowledgements.entries()).toEqual(before);
-  await acknowledgements.clear();
-  const ambiguous = await migrate();
-  expect(ambiguous).toEqual({
-    changes: [],
-    warnings: [
-      expect.stringContaining("Memory Core daily ingestion"),
-      expect.stringContaining("Memory Core session ingestion"),
-    ],
+it("keeps mixed files, links and unrelated events, retaining only live quotation evidence", async () => {
+  const { workspaceDir } = fixture;
+  const other = filename("other.txt");
+  await fs.writeFile(other, "My authored content");
+  await fs.symlink(other, filename("phase-signals.json"));
+  await fs.writeFile(filename("daily-ingestion.json"), '{"version":1,"note":"authored"}');
+  await fs.writeFile(filename("short-term-recall.json"), "{malformed");
+  const source = "[main/sessions/main/morning#L2] User: A preserved quotation.";
+  const dir = filename("session-corpus");
+  await fs.mkdir(dir);
+  await fs.writeFile(
+    path.join(dir, "2026-01-01.txt"),
+    `${source}\n[main/sessions/main/unused#L3] User: This is unreferenced.\n`,
+  );
+  await fs.writeFile(path.join(dir, "2026-01-02.txt"), `${source}\nMy own words\n`);
+  await fs.writeFile(path.join(workspaceDir, "DREAMS.md"), "- User: A preserved quotation.\n");
+  const prefix = memoryHostWorkspacePrefix(workspaceDir);
+  const events = context().openPluginStateKeyedStore({
+    namespace: "memory-host.events",
+    maxEntries: 10000,
   });
-  expect(ambiguous.warnings[0]).toContain("an empty ingestion store cannot be distinguished");
-  expect(await acknowledgements.entries()).toEqual([]);
-  await retired.expectUnchanged();
+  const dream = {
+    type: "memory.dream.completed",
+    phase: "light",
+    outcome: "completed",
+    timestamp: "2026-01-01T00:00:00Z",
+    storageMode: "separate",
+    lineCount: 1,
+  };
+  const ordinary = {
+    type: "memory.recall.recorded",
+    query: "ordinary",
+    timestamp: dream.timestamp,
+    resultCount: 0,
+    results: [],
+  };
+  for (const [id, event] of [
+    ["dream", dream],
+    ["ordinary", ordinary],
+  ] as const) {
+    await events.register(`${prefix}:event:${id}`, {
+      kind: "event",
+      event,
+      recordedAt: 1,
+      sequence: 1,
+    });
+  }
+  const raw = JSON.stringify(dream) + "\n";
+  const checkpoints = context().openPluginStateKeyedStore({
+    namespace: "memory-host.event-migration-checkpoints",
+    maxEntries: 10000,
+    overflowPolicy: "reject-new",
+  });
+  const checkpoint = `${prefix}:archive:00000000000000000001`;
+  await checkpoints.register(checkpoint, {
+    kind: "migration-checkpoint",
+    contentHash: createHash("sha256").update(raw).digest("hex"),
+    recordCount: 1,
+    sequenceBase: 0,
+    size: Buffer.byteLength(raw),
+  });
+  await fs.writeFile(filename("events.jsonl.migrated"), raw);
+  const edited = JSON.stringify({ ...dream, note: "handwritten" });
+  await fs.writeFile(filename("events.jsonl"), edited);
+  await fs.writeFile(
+    filename("phase-signals.json.migrated"),
+    '{"version":1,"entries":{"mine":"authored"}}',
+  );
+  await migrate();
+  expect(await checkpoints.lookup(checkpoint)).toBeUndefined();
+  expect(await fs.readFile(filename("events.jsonl"), "utf8")).toEqual(edited);
+  expect(await fs.readFile(filename("phase-signals.json.migrated"), "utf8")).toContain("authored");
+  expect(await events.lookup(`${prefix}:event:dream`)).toBeUndefined();
+  expect(await events.lookup(`${prefix}:event:ordinary`)).toMatchObject({ event: ordinary });
+  await expect(fs.stat(filename("events.jsonl.migrated"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  await expect(fs.stat(path.join(dir, "2026-01-01.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await fs.readFile(path.join(dir, "2026-01-02.txt"), "utf8")).toBe(
+    `${source}\nMy own words\n`,
+  );
+  expect(await fs.readFile(filename("phase-signals.json"), "utf8")).toBe("My authored content");
+  expect(await fs.readFile(filename("short-term-recall.json"), "utf8")).toBe("{malformed");
+  expect(await fs.readFile(filename("daily-ingestion.json"), "utf8")).toContain("authored");
+  const links = await readSessionEvidence(workspaceDir);
+  expect(links).toHaveLength(1);
+  expect(JSON.stringify(links)).not.toContain("preserved quotation");
+  expect(await detect()).toBeNull();
+});
+
+it("refuses changed files and retries unfinished retirement without an archive", async () => {
+  const legacy = filename("daily-ingestion.json");
+  await fs.writeFile(legacy, '{"version":1,"files":{}}');
+  await put(state.SHORT_TERM_PHASE_SIGNAL_NAMESPACE, "old", { remHits: 1 });
+  const plan = await planRetiredMemoryState(input());
+  await fs.writeFile(legacy, "My note");
+  await expect(plan.apply()).rejects.toThrow("changed during retirement");
+  expect(await fs.readFile(legacy, "utf8")).toBe("My note");
+  expect(await rows(state.SHORT_TERM_PHASE_SIGNAL_NAMESPACE)).toHaveLength(1);
+  await migrate();
+  expect(await rows(state.SHORT_TERM_PHASE_SIGNAL_NAMESPACE)).toEqual([]);
+  expect(await fs.readdir(filename("."))).toEqual(["daily-ingestion.json"]);
+  expect(await detect()).toBeNull();
 });
