@@ -88,7 +88,7 @@ describe("session backfill gateway methods", () => {
       const method = `memory.sessionBackfill.${operation}`;
       const expectedScope = operation === "preview" ? "operator.read" : "operator.admin";
       expect(methods.get(method)?.scope).toBe(expectedScope);
-      expect(methods.get(`${method}.owner`)?.scope).toBe("operator.admin");
+      expect(methods.get(`${method}.markdown.owner`)?.scope).toBe("operator.admin");
     }
   });
 
@@ -187,7 +187,7 @@ describe("session backfill gateway methods", () => {
     "refuses unbound or replaced CLI ownership before opening a backfill (%j)",
     async (params, message) => {
       const { methods } = createHarness();
-      const respond = await invoke(methods, "apply.owner", params);
+      const respond = await invoke(methods, "apply.markdown.owner", params);
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,

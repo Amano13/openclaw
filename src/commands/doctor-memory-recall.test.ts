@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
+import { listMemoryFiles } from "../../packages/memory-host-sdk/src/host/internal.js";
 import { createDoctorPrompterFixture } from "../flows/doctor-health-context.test-support.js";
 import { appendMemoryHostEvent } from "../memory-host-sdk/events.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
@@ -15,7 +16,7 @@ it.each(["keep", "export", "discard"] as const)(
       const folder = path.join(workspace, "memory/dreaming/light");
       await fs.mkdir(folder, { recursive: true });
       const reportPath = path.join(folder, "2026-01-01.md");
-      const exported = path.join(workspace, ".openclaw-repair/dreaming/light/2026-01-01.md");
+      const exported = path.join(workspace, "memory/dreaming/exported/light/2026-01-01.md");
       const content = "# Light Sleep\n\n- generated\n";
       const preserved = [
         "MEMORY.md",
@@ -53,6 +54,12 @@ it.each(["keep", "export", "discard"] as const)(
       expect(await fs.readFile(exported, "utf8").catch(() => null)).toBe(
         choice === "export" ? content : null,
       );
+      if (choice === "export") {
+        expect(await listMemoryFiles(workspace)).not.toContain(exported);
+        expect(await listMemoryFiles(workspace, undefined, undefined, undefined, false)).toContain(
+          exported,
+        );
+      }
       for (const file of preserved) {
         expect(await fs.readFile(path.join(workspace, file), "utf8")).toBe("user data\n");
       }

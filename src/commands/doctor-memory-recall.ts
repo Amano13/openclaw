@@ -13,7 +13,7 @@ import type { DoctorPrompter } from "./doctor-prompter.js";
 import { maybeRepairWorkspaceMemoryHealth } from "./doctor-workspace.js";
 
 const reportTitles = { light: "Light Sleep", rem: "REM Sleep", deep: "Deep Sleep" };
-const exportDir = ".openclaw-repair/dreaming";
+const exportDir = "memory/dreaming/exported";
 
 async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
   const events = await listStoredMemoryHostEvents({ workspaceDir, type: "memory.dream.completed" });

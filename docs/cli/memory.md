@@ -16,7 +16,7 @@ provenance-based deletion.
 Provided by the bundled `memory-core` plugin. `plugins.slots.memory` selects
 `memory-core` by default. Other memory plugins expose their own CLI namespaces.
 
-`search` and `session-backfill` route through the local Gateway when it is running. A routed import stays with that Gateway until it finishes. Other commands and imports with `--archive-files` require
+`search` and `session-backfill` route through the local Gateway when it is running. A routed import stays with that Gateway until it finishes. If the running Gateway supports only staging, update or restart it before importing. The CLI does not fall back to a local write. Other commands and imports with `--archive-files` require
 the local Gateway to be stopped. Diagnostics and previews can initialize writable
 stores. Stop the Gateway through its service
 owner, run the command, then restart it. Commands refuse before opening those

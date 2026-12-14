@@ -370,7 +370,7 @@ Use **Import memory → From past sessions** or [`openclaw memory session-backfi
 
 OpenClaw no longer runs Dreaming. On upgrade, OpenClaw removes the bundled settings and retires recognized scheduled sweeps. It does not install a replacement plugin. Your `MEMORY.md`, including earlier promotions, daily notes, editable `DREAMS.md`, and original session transcripts stay in place.
 
-To review separately generated reports, run `openclaw doctor --fix` in an interactive terminal. For each affected workspace, you can keep the reports in place, move them to `.openclaw-repair/dreaming/`, or permanently discard them. Doctor only offers reports it can match to recorded runs. It leaves other files alone. Unattended updates do not make this choice for you.
+To review separately generated reports, run `openclaw doctor --fix` in an interactive terminal. For each affected workspace, you can keep the reports in place, move them to `memory/dreaming/exported/`, or permanently discard them. The export stays out of search, but `memory forget` can still remove matching session quotations. Doctor only offers reports it can match to recorded runs. It leaves other files alone. Unattended updates do not make this choice for you.
 
 ## CLI
 

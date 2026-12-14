@@ -27,12 +27,12 @@ describe("memory CLI owner admission", () => {
     [["search", "query"], "memory.search.owner", false],
     [["forget", "--session", "fixture"], "memory.cli", true],
     [["reset", "--yes"], "memory.cli", true],
-    [["session-backfill"], "memory.sessionBackfill.preview.owner", false],
-    [["session-backfill", "--apply"], "memory.sessionBackfill.apply.owner", false],
-    [["session-backfill", "--rollback"], "memory.sessionBackfill.rollback.owner", false],
+    [["session-backfill"], "memory.sessionBackfill.preview.markdown.owner", false],
+    [["session-backfill", "--apply"], "memory.sessionBackfill.apply.markdown.owner", false],
+    [["session-backfill", "--rollback"], "memory.sessionBackfill.rollback.markdown.owner", false],
     [
       ["session-backfill", "--apply", "--archive-files", "archive.jsonl"],
-      "memory.sessionBackfill.apply.owner",
+      "memory.sessionBackfill.apply.markdown.owner",
       true,
     ],
   ] as const)("admits %j through %s before domain execution", async (args, method, offline) => {

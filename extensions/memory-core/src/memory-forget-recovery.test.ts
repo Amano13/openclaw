@@ -87,7 +87,13 @@ describe("memory forget", () => {
       await h.write("USER.md", "# User\nCurated private profile.\n");
       const sourceSnippet = "User: Please remember violet-mongoose-42.";
       const assistantSnippet = "Assistant: The launch code is violet-mongoose-42.";
-      const lightDiaryPath = h.path("memory", "dreaming", "light", "2026-08-26.md");
+      const lightDiaryPath = h.path(
+        "memory",
+        "dreaming",
+        ...(failure === "none" ? ["exported"] : []),
+        "light",
+        "2026-08-26.md",
+      );
       const rootDiaryPath = h.path("DREAMS.md");
       await fs.mkdir(path.dirname(lightDiaryPath), { recursive: true });
       await fs.writeFile(

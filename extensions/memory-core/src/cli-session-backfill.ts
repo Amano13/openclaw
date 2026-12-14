@@ -15,7 +15,7 @@ export async function runMemorySessionBackfillCli(
   const reply = await runWithLocalStateOwner<{
     execution: Pick<SessionBackfillExecution, "result">;
   } | null>({
-    method: `memory.sessionBackfill.${operation}.owner`,
+    method: `memory.sessionBackfill.${operation}.markdown.owner`,
     params: {
       agentId: opts.agent,
       ...(opts.rollback ? {} : { from: opts.from, to: opts.to, limitDays: opts.limitDays }),
