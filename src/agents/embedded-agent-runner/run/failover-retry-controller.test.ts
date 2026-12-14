@@ -134,6 +134,7 @@ it("restores normal transient retries only after recorded input completes", asyn
   controller = createRetryController({ runParams: { dictationRecording } });
   const retry = { reason: "server_error", retryDelaysMs: [2000] } as const;
   await checkRetry(retry, false);
+  await expect(controller.maybeRetryTransient({ reason: "output_limit" })).resolves.toBe(false);
   expectNoRetry();
   dictationRecording.take = undefined;
   await checkRetry(retry);
