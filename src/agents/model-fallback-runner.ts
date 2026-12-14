@@ -17,9 +17,11 @@ import {
 } from "./failover-error.js";
 import { shouldPreserveTransientCooldownProbeSlot } from "./failover-policy.js";
 import { MODEL_MEMORY_FAILURE_NOTICE } from "./failover/assistant-request-failure-copy.js";
-import { failoverReasonFromClassification } from "./failover/classification-rules.js";
+import {
+  failoverReasonFromClassification,
+  inferSignalStatus,
+} from "./failover/classification-rules.js";
 import { classifyFailoverSignal, isLikelyContextOverflowError } from "./failover/classify.js";
-import { extractFailoverHttpStatus } from "./failover/retry-evidence.js";
 import type { FailoverReason } from "./failover/signal.js";
 import {
   getFallbackCandidateSkipReason,
@@ -663,12 +665,17 @@ async function runWithModelFallbackInternal<T>(
     const isKnownFailover = isFailoverError(normalized);
     if (onRateLimit && isKnownFailover && normalized.reason === "rate_limit") {
       const evidence = describeFailoverError(err);
+      const message = evidence.rawError ?? evidence.message;
+      const status = inferSignalStatus({
+        status: normalized.statusInferred ? undefined : evidence.status,
+        message,
+      });
       if (
-        (evidence.status === 429 && !normalized.statusInferred) ||
-        extractFailoverHttpStatus(evidence.rawError ?? evidence.message) === 429 ||
         failoverReasonFromClassification(
           classifyFailoverSignal({
             provider: evidence.provider ?? candidate.provider,
+            status,
+            message: status !== undefined && status >= 400 && status < 600 ? message : undefined,
             code: evidence.code,
             errorType: evidence.errorType,
           }),

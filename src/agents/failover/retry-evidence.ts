@@ -9,9 +9,10 @@ import { isTransientNetworkError } from "../../infra/retryable-network-errors.js
 import {
   extractErrorHttpStatus,
   extractLeadingHttpStatus,
+  extractProviderWrappedHttpStatus,
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
-import { classifyFailoverReasonFromCode, inferSignalStatus } from "./classification-rules.js";
+import { classifyFailoverReasonFromCode } from "./classification-rules.js";
 import {
   extractAuthWrappedTransientHttpStatus,
   INCOMPLETE_ASSISTANT_STREAM_RE,
@@ -51,9 +52,11 @@ export function extractFailoverHttpStatus(
   if (!message) {
     return undefined;
   }
-  return options?.includeLabeledStatus
-    ? extractErrorHttpStatus(message)?.code
-    : inferSignalStatus({ message });
+  const status = options?.includeLabeledStatus
+    ? extractErrorHttpStatus(message)
+    : (extractLeadingHttpStatus(message.trim()) ??
+      extractProviderWrappedHttpStatus(message.trim()));
+  return status?.code;
 }
 
 function resolveRetrySignalStatus(signal: Pick<FailoverSignal, "message" | "status">) {

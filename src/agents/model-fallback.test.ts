@@ -1011,6 +1011,67 @@ describe("runWithModelFallback", () => {
     },
   );
 
+  it.each([0, 200, 302])(
+    "does not treat non-error status %s as provider rate-limit evidence",
+    async (status) => {
+      const run = recoverAfter(
+        Object.assign(new Error("Failed to load rate limit configuration"), { status }),
+      );
+      await expect(
+        runWithModelFallback({
+          model: "picked",
+          modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
+          run,
+        }),
+      ).rejects.toMatchObject({ reason: "rate_limit", status });
+      expect(run).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    {
+      message: "HTTP 402: request reached organization usage limit, try again later.",
+      status: 402,
+      reason: "rate_limit",
+    },
+    {
+      message: "Organization limit exceeded for this billing period.",
+      status: 402,
+      reason: "rate_limit",
+    },
+    {
+      message:
+        "402 You have reached your subscription quota limit. Please wait for automatic quota refresh in the rolling time window, upgrade to a higher plan, or use a Pay-As-You-Go API Key for unlimited access.",
+      status: undefined,
+      reason: "rate_limit",
+    },
+    {
+      message: "HTTP 402: insufficient credits — please top up your account.",
+      status: 402,
+      reason: "billing",
+    },
+  ])(
+    "respects provider 402 classification for a manual pick ($message)",
+    async ({ message, status, reason }) => {
+      const run = recoverAfter(Object.assign(new Error(message), { status }));
+      const result = runWithModelFallback({
+        model: "picked",
+        modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
+        run,
+      });
+      if (reason === "rate_limit") {
+        await expect(result).resolves.toMatchObject({
+          model: "backup",
+          result: "ok",
+          attempts: [{ model: "picked", reason }],
+        });
+      } else {
+        await expect(result).rejects.toMatchObject({ reason, status });
+        expect(run).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
   it("does not prepare a dormant backup for a healthy manual selection", async () => {
     const prepared: string[] = [];
     await runWithModelFallback({
