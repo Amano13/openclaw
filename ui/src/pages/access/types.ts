@@ -103,6 +103,12 @@ type RoleSandboxReadiness =
       doctorBuilds: boolean;
     };
 
+export type GuestCodeModeAgent =
+  | { agentId: string; reason: "node_executor" }
+  | { agentId: string; reason: "quickjs_unavailable"; detail: string };
+
+type RoleCodeModeReadiness = { ready: true } | { ready: false; agents: GuestCodeModeAgent[] };
+
 /** Small public role summary, not the full permission definition. */
 export type Role = { name: string; requiresSandbox: boolean } & (
   | { defined: false }
@@ -114,6 +120,7 @@ export type Role = { name: string; requiresSandbox: boolean } & (
       admin: boolean;
       /** Present on the owner's People data for roles that require a sandbox. */
       sandbox?: RoleSandboxReadiness;
+      codeMode?: RoleCodeModeReadiness;
     }
 );
 
