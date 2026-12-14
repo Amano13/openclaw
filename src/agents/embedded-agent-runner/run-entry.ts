@@ -390,9 +390,6 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
                 requiresDurableCommit: false,
               });
             } catch {
-              if (metadataOnly) {
-                continue;
-              }
               contextEngineLogicalTurnLease.degradeBeforeStart(
                 "a model fallback candidate harness could not be validated before dispatch",
               );
