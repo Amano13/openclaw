@@ -432,7 +432,10 @@ describe("memory forget", () => {
       adjacent +
         " " +
         remaining
-          .replace("launch note for", "launch\n   note\n\n   1. for")
+          .replace(
+            "launch note for",
+            "launch\n   note\n\n   1. for\n   - [main/sessions/main/other#L3] nested citation\n   continuation",
+          )
           .replace("-->\n", "-->  \n"),
     );
     await forget("project.jsonl");

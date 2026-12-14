@@ -53,9 +53,8 @@ function importedItem(lines: string[], start: number) {
         continue;
       }
       if (
-        IMPORT_START.test(next) ||
-        (markdownIndent(next.slice(0, nextIndent)) < contentColumn &&
-          (paragraphBreak || /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next)))
+        markdownIndent(next.slice(0, nextIndent)) < contentColumn &&
+        (paragraphBreak || /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next))
       ) {
         break;
       }
