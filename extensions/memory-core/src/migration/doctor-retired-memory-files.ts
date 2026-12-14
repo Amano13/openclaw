@@ -4,7 +4,6 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { root } from "@openclaw/fs-safe/root";
 import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
-import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { retiredMemoryEvents } from "./retired-memory-events.js";
 
 export type WorkspaceRoot = Awaited<ReturnType<typeof root>>;
@@ -34,48 +33,6 @@ const corpus = /^(\d{4}-\d{2}-\d{2})\.txt$/u;
 export const corpusLine =
   /^\[([a-z0-9_-]+\/sessions\/[^\]\r\n]+)#L([1-9]\d*)\] ((?:User|Assistant): .+)$/iu;
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-
-function recognizedJson(name: string, value: unknown) {
-  if (!isRecord(value) || typeof value.version !== "number" || ![1, 2, 3].includes(value.version)) {
-    return false;
-  }
-  const fields = name.includes("ingestion") ? ["files", "seenMessages"] : ["entries"];
-  const entries = value[fields[0]!];
-  if (
-    !isRecord(entries) ||
-    (value.updatedAt !== undefined && typeof value.updatedAt !== "string")
-  ) {
-    return false;
-  }
-  for (const row of Object.values(entries)) {
-    if (!isRecord(row)) {
-      return false;
-    }
-    if (
-      name.includes("ingestion")
-        ? typeof row.mtimeMs !== "number" || typeof row.size !== "number"
-        : typeof row.key !== "string" ||
-          (name.startsWith("phase-")
-            ? typeof row.lightHits !== "number" || typeof row.remHits !== "number"
-            : typeof row.snippet !== "string" || typeof row.path !== "string")
-    ) {
-      return false;
-    }
-  }
-  if (
-    value.seenMessages !== undefined &&
-    (!isRecord(value.seenMessages) ||
-      !Object.values(value.seenMessages).every(
-        (items) => Array.isArray(items) && items.every((item) => typeof item === "string"),
-      ))
-  ) {
-    return false;
-  }
-  return Object.keys(value).every(
-    (key) =>
-      key === "version" || key === "updatedAt" || (fields.includes(key) && isRecord(value[key])),
-  );
-}
 
 export async function openWorkspace(dir: string) {
   return root(dir, {
@@ -170,8 +127,12 @@ export async function retiredMemoryFiles(files: WorkspaceRoot) {
           if (archive) {
             file.archive = { generation: (archive[1] ?? "1").padStart(20, "0"), hash };
           }
-        } else if (!recognizedJson(name, JSON.parse(text))) {
-          continue;
+        } else {
+          const { recognizedJson } = await import("./retired-memory-json.js");
+          const source = sources.exec(name)?.[1];
+          if (!source || !recognizedJson(source, JSON.parse(text))) {
+            continue;
+          }
         }
       } catch (error) {
         if (error instanceof SyntaxError) {

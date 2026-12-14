@@ -268,3 +268,84 @@ it("leaves the source and earlier attribution intact when lineage storage is ful
   ]);
   await expect(fs.stat(source)).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+it("retires complete released rows but preserves unknown nested fields byte for byte", async () => {
+  const key = "memory:claim:123456789abc";
+  const day = "2026-01-01";
+  const timestamp = `${day}T01:00:00Z`;
+  const file = { mtimeMs: 123, size: 12 };
+  const provenance = { originClass: "owner", sessionKind: "interactive", observedAt: 123 };
+  const fixtures = [
+    {
+      name: "daily-ingestion",
+      field: "files",
+      id: `memory/${day}.md`,
+      row: { ...file, lastDreamingDayIngested: day },
+    },
+    {
+      name: "session-ingestion",
+      field: "files",
+      id: "main:sessions/main/one",
+      row: { ...file, contentHash: "abc", lineCount: 3, lastContentLine: 3 },
+    },
+    {
+      name: "phase-signals",
+      field: "entries",
+      id: key,
+      row: { key, lightHits: 1, remHits: 0, lastLightAt: timestamp },
+    },
+    {
+      name: "short-term-recall",
+      field: "entries",
+      id: key,
+      row: {
+        key,
+        path: `memory/${day}.md`,
+        source: "memory",
+        startLine: 1,
+        endLine: 1,
+        snippet: "User: a note",
+        recallCount: 1,
+        dailyCount: 1,
+        groundedCount: 0,
+        totalScore: 1,
+        maxScore: 1,
+        firstRecalledAt: timestamp,
+        lastRecalledAt: timestamp,
+        queryHashes: [],
+        recallDays: [day],
+        conceptTags: [],
+        provenance,
+      },
+    },
+  ];
+  const mixed = new Map<string, string>();
+  for (const { name, field, id, row } of fixtures) {
+    const encode = (value: unknown) =>
+      JSON.stringify({
+        ...(name === "session-ingestion" ? { version: 3, seenMessages: {} } : { version: 1 }),
+        ...(field === "entries" ? { updatedAt: timestamp } : {}),
+        [field]: { [id]: value },
+      });
+    const filePath = filename(`${name}.json`);
+    await fs.writeFile(filePath, encode(row));
+    mixed.set(`${filePath}.migrated`, encode({ ...row, note: "handwritten" }));
+    if (name === "short-term-recall") {
+      mixed.set(
+        `${filePath}.migrated.2`,
+        encode({ ...row, provenance: { ...provenance, note: "handwritten" } }),
+      );
+    }
+  }
+  for (const [filePath, content] of mixed) {
+    await fs.writeFile(filePath, content);
+  }
+  await migrate();
+  for (const { name } of fixtures) {
+    await expect(fs.stat(filename(`${name}.json`))).rejects.toMatchObject({ code: "ENOENT" });
+  }
+  for (const [filePath, content] of mixed) {
+    expect(await fs.readFile(filePath, "utf8")).toBe(content);
+  }
+  expect(await detect()).toBeNull();
+});

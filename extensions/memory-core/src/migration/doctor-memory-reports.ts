@@ -24,7 +24,7 @@ async function corroboratedHash(files: MemoryNoteReader, relative: string, recor
   const match = reportPath.exec(relative);
   const phase = match?.[1];
   if (!match || (phase !== "light" && phase !== "rem")) {
-    return;
+    return undefined;
   }
   const file = await files.read(relative).catch(missing);
   if (
@@ -33,13 +33,13 @@ async function corroboratedHash(files: MemoryNoteReader, relative: string, recor
     (recordedAt !== undefined &&
       (!Number.isFinite(recordedAt) || file.stat.mtimeMs >= recordedAt + 1))
   ) {
-    return;
+    return undefined;
   }
   const daily = await files.readText(`memory/${match[2]}`).catch(missing);
   const title = titles[phase];
   const parts = daily?.split(`## ${title}\n<!-- openclaw:dreaming:${phase}:start -->\n`);
   if (parts?.length !== 2 || !parts[1]) {
-    return;
+    return undefined;
   }
   const block = parts[1].split(`\n<!-- openclaw:dreaming:${phase}:end -->`);
   if (block.length === 2 && file.buffer.equals(Buffer.from(`# ${title}\n\n${block[0]}\n`))) {
