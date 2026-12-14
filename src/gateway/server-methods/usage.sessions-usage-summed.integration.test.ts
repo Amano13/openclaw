@@ -861,9 +861,14 @@ it("keeps Activity fresh while another creator needs a usage rebuild", async () 
       expect(pending.partial?.reason).toBe("summarizing");
       expect((await profile(ada.id)).cacheStatus?.status).toBe("fresh");
       await refreshUsage({ config, agentId, waitForRefresh: true });
+      using reads = vi.spyOn(usageOverviewSql, "loadUsageOverviewSqlAgents");
       expect((await profile(bob.id)).aggregates.byCreator).toMatchObject([
         { totals: { totalTokens: 23 } },
       ]);
+      expect((await profile(ada.id)).aggregates.byCreator).toMatchObject([
+        { totals: { totalTokens: 17 } },
+      ]);
+      expect(reads).toHaveBeenCalledTimes(1);
       await writeUsage(scope("ada"), state.workspaceDir, 13, now + 1000);
       expect((await profile(ada.id)).aggregates.byCreator).toMatchObject([
         { totals: { totalTokens: 30 } },

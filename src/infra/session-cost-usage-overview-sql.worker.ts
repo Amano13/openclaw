@@ -92,6 +92,7 @@ function keptActor(facts: KeptFacts): SessionEntry["createdActor"] {
 }
 
 type UsageOverviewSqlReport = {
+  creatorScoped?: boolean;
   population: number;
   instances: number;
   pending: number;
@@ -463,7 +464,7 @@ function readUsageOverviewSqlInDatabase(
     const updatedAt = entry?.updatedAt ?? windowMtimes.get(unowned!)!;
     rowCreators[rowId] = creatorId;
     rowUpdatedAt[rowId] = updatedAt;
-    if (!creatorKept[creatorId]) {
+    if (!params.page.creatorsOnly && !creatorKept[creatorId]) {
       dropped.add(rowId);
       continue;
     }
@@ -513,7 +514,7 @@ function readUsageOverviewSqlInDatabase(
     const creatorId = creatorFor({ createdActor: keptActor(facts) });
     rowCreators[rowId] = creatorId;
     rowUpdatedAt[rowId] = 0;
-    if (creatorKept[creatorId]) {
+    if (params.page.creatorsOnly || creatorKept[creatorId]) {
       rowAttributes.push(`${rowId}:0::${creatorId}`);
     } else {
       dropped.add(rowId);
@@ -736,6 +737,11 @@ UNION ALL SELECT ${columns({ kind: "sel-source", k1: sql`json_group_array(DISTIN
           sql`NULL AS ${/* kysely-allow-raw: literal usage table column names of this statement. */ sql.ref(name)}`,
       ),
     )} LIMIT 0`;
+  const activityRows =
+    params.page.creatorsOnly && keptKeys
+      ? rowCreators.flatMap((creatorId, index) => (creatorKept[creatorId] ? [String(index)] : []))
+      : undefined;
+  const scoped = sql`EXISTS (SELECT 1 FROM candidates WHERE state > 0)`;
   const statement = /* kysely-allow-raw: one analytic statement; MATERIALIZED CTEs read each session's rows once for every group below. */ sql<ReportRow>`WITH${
     hasRows
       ? sql``
@@ -796,7 +802,7 @@ filt AS MATERIALIZED (
 -- chain from its tail. State 1: the transcript was rewritten since the rows were counted, or an
 -- event appended since the source's last scan is missing from them (a failed usage write), so
 -- they count and the refresh recounts them. State 2: no such rows yet, nothing to count.
-pop AS MATERIALIZED (
+${activityRows ? sql`candidates` : sql`pop`} AS MATERIALIZED (
   SELECT a.row_id, w.session_id, w.transcript_updated_at AS mtime_ms, s.source_id,
     CASE WHEN s.source_id IS NULL OR NOT ${COUNTED_RULES} THEN 2
       WHEN s.checkpoint_generation IS NOT rw.generation THEN 1
@@ -816,7 +822,14 @@ pop AS MATERIALIZED (
     CASE WHEN s.source_id IS NULL OR NOT ${COUNTED_RULES} THEN 2 ELSE 0 END,
     coalesce(s.scanned_at, 0), f.file_idx
   FROM fmem f LEFT JOIN session_usage_sources s ON s.rollup_key = f.rollup_key
-),
+),${
+    activityRows
+      ? sql`
+pop AS MATERIALIZED (
+  SELECT * FROM candidates WHERE NOT ${scoped} OR row_id IN ${sqliteStringSet(activityRows)}
+),`
+      : sql``
+  }
 rdays AS MATERIALIZED (
   SELECT pop.row_id, ${day} AS day, ${totals("q")},
     sum(q.messages_total) AS messages, sum(q.errors) AS errors,
@@ -899,6 +912,7 @@ tq AS MATERIALIZED (
 )
 SELECT ${columns({
     kind: "summary",
+    k1: activityRows ? sql`CASE WHEN ${scoped} THEN 'creator' END` : undefined,
     num: sql`(SELECT count(*) FROM pop)`,
     rest: sql`count(*) AS sessions, sum(ps.state < 2) AS cached, sum(${counted}) AS counted,
       (SELECT coalesce(sum(state = 2), 0) FROM ps) AS pending,
@@ -1035,6 +1049,7 @@ UNION ALL SELECT ${columns({
   const selSummary = of("sel-summary")[0];
   const selDays = of("sel-days")[0];
   const report: UsageOverviewSqlReport = {
+    ...(summary?.k1 === "creator" ? { creatorScoped: true } : {}),
     population: summary?.sessions ?? 0,
     instances: Number(summary?.num ?? 0),
     pending: summary?.pending ?? 0,

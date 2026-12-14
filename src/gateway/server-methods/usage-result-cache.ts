@@ -35,6 +35,7 @@ export type SessionsUsageSnapshot = Pick<
   SessionsUsageResult,
   "updatedAt" | "sessions" | "cacheStatus" | "partial"
 > & {
+  scopedCreatorKey?: string;
   sources: UsageSessionSelection[];
   overviewUsage?: UsageOverviewUsage;
   summed?: UsageOverviewSqlSummary;
@@ -69,7 +70,7 @@ type SessionsUsageCacheKeyParams = {
   groupingMode: UsageGroupingMode;
   specificKey: string | null;
   includeContextWeight: boolean;
-  projection: "overview" | "detail";
+  projection: "overview" | "detail" | "activity";
   includeAllContext: boolean;
   summedPage?: string;
 };
@@ -84,7 +85,7 @@ function sessionsUsageCacheKey(params: SessionsUsageCacheKeyParams): string {
     params.groupingMode,
     params.specificKey,
     params.includeContextWeight,
-    params.creatorKey,
+    params.projection === "activity" ? undefined : params.creatorKey,
     params.projection,
     params.includeAllContext,
     params.summedPage,
@@ -109,8 +110,9 @@ export async function loadSessionsUsageSnapshotCached(
     revisionOnly: true,
     load: params.load,
     canReuse: (result) =>
-      (!result.summed && !params.membershipScoped) ||
-      result.visibilityRevision === params.visibilityRevision,
+      (!result.scopedCreatorKey || result.scopedCreatorKey === params.creatorKey) &&
+      ((!result.summed && !params.membershipScoped) ||
+        result.visibilityRevision === params.visibilityRevision),
     isComplete: (result) => !result.cacheStatus || result.cacheStatus.status === "fresh",
   });
 }

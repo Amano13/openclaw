@@ -11,6 +11,7 @@ import {
 } from "../../../packages/gateway-protocol/src/index.js";
 import { readUsageOverviewBatch } from "../../infra/session-cost-usage-overview-batch.js";
 import type { UsageOverviewSqlPageOrder } from "../../infra/session-cost-usage-overview-sql.worker.js";
+import { createEmptyCostUsageTotals } from "../../infra/session-cost-usage-totals.js";
 import { resolveUsageCostWorkerDayBucket } from "../../infra/session-cost-usage-worker-runtime.js";
 import {
   loadSessionLogs,
@@ -308,7 +309,7 @@ export const usageHandlers: GatewayRequestHandlers = {
         specificKey,
         includeContextWeight,
         creatorKey,
-        projection: p.projection === "overview" ? "overview" : "detail",
+        projection: activity ? "activity" : p.projection === "overview" ? "overview" : "detail",
         includeAllContext,
         ...(sqlOverview ? { summedPage: JSON.stringify(sqlOverview) } : {}),
         ...(visibilityIdentity ? { visibilityIdentity } : {}),
@@ -559,6 +560,10 @@ export const usageHandlers: GatewayRequestHandlers = {
               : summarizing
                 ? { partial: summarizing }
                 : {}),
+            ...(activity &&
+            (!summedAgents || summedAgents.some((agent) => agent.report.creatorScoped))
+              ? { scopedCreatorKey: creatorKey }
+              : {}),
             sources: visibleEntries,
             ...(overviewSummaries && !summed ? { overviewUsage: overviewSummaries.usage } : {}),
             ...(summed ? { summed } : {}),
@@ -793,6 +798,17 @@ export const usageHandlers: GatewayRequestHandlers = {
           reportFor.covers(selected) ? report : reportFor.local(selected),
           visible,
         );
+      } else if (activity && result.summed) {
+        accumulator.merge({
+          totals: createEmptyCostUsageTotals(),
+          aggregates: {
+            ...result.summed.attribution,
+            byCreator: result.summed.attribution.byCreator?.filter(
+              (creator) => creator.key === creatorKey,
+            ),
+          },
+        });
+        slice = { sessions: [], totals: accumulator.totals, aggregates: accumulator.finish() };
       } else if (result.summed && overviewOptions) {
         slice = buildSummedUsageOverview({
           ...result.summed,
