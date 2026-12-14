@@ -2,6 +2,10 @@ import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../../test/helpers/temp-dir.js";
 import { prepareAgentRunTerminalReply } from "../../agents/agent-run-terminal-reply.js";
+import {
+  clearRuntimeConfigSnapshot,
+  setRuntimeConfigSnapshot,
+} from "../../config/runtime-snapshot.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import * as sessionAccessor from "../../config/sessions/session-accessor.js";
 import { memorySessionActorOwners } from "../../config/sessions/session-actor-memory-owner.js";
@@ -25,8 +29,13 @@ import { registerAccountingReplacementRaceCases } from "./agent-runner-result-ac
 import { finalizeReplyAgentRun } from "./agent-runner-result.js";
 import { createFollowupRunner } from "./followup-runner.js";
 import * as followupExecution from "./followup-turn-execution.js";
+import { createQueueTestRun } from "./queue.test-helpers.js";
+import { clearSessionQueues } from "./queue/cleanup.js";
+import { enqueueFollowupRun } from "./queue/enqueue.js";
+import { getFollowupQueue } from "./queue/state.js";
 import * as followupAdmission from "./reply-agent-turn-preparation.js";
 import { incrementCompactionCount } from "./session-updates.js";
+import { createMockTypingController } from "./test-helpers.js";
 
 const tempDirs = useAutoCleanupTempDirTracker(afterEach);
 const turnUsage = Object.freeze({ input: 120, output: 8 });
@@ -52,6 +61,100 @@ async function createFixture(
 }
 
 type Fixture = Awaited<ReturnType<typeof createFixture>>;
+
+it.each(["manual", "newer choice", "default"] as const)(
+  "admits the queued selection after a fallback: %s",
+  async (mode) => {
+    const fixture = await createFixture();
+    const { context } = fixture;
+    const key = context.sessionKey!;
+    const picked = context.followupRun.run.model;
+    const manual = mode !== "default";
+    const cfg = context.cfg;
+    cfg.agents = {
+      defaults: {
+        model: {
+          primary: `openai/${manual ? "ordinary" : picked}`,
+          fallbacks: ["openai/backup"],
+        },
+      },
+    };
+    const models = cfg.models!.providers!.openai!.models;
+    for (const id of ["ordinary", "backup", "newer-choice"]) {
+      models.push({ ...models[0]!, id });
+    }
+    Object.assign(context.followupRun.run, {
+      agentId: "main",
+      requestedRouteResolution: "resolved",
+      hasSessionModelOverride: manual,
+      modelOverrideSource: manual ? "user" : undefined,
+    });
+    if (manual) {
+      const entry = await fixture.patch({
+        providerOverride: "openai",
+        modelOverride: picked,
+        modelOverrideSource: "user",
+      });
+      Object.assign(context.activeSessionEntry!, entry);
+    }
+    const pending = createQueueTestRun({ prompt: "Next question" }, { ...context.followupRun.run });
+    setRuntimeConfigSnapshot(cfg);
+    try {
+      expect(
+        enqueueFollowupRun(
+          key,
+          pending,
+          { mode: "followup", debounceMs: 0 },
+          "none",
+          undefined,
+          false,
+          { storePath: database.storePath },
+        ),
+      ).toBe(true);
+      if (mode === "newer choice") {
+        pending.run.model = "newer-choice";
+        await fixture.patch({ modelOverride: "newer-choice" });
+      }
+      context.execution.resolved = { provider: "openai", model: "backup" };
+      context.execution.fallback.attempts = [
+        { provider: "openai", model: picked, reason: "rate_limit", error: "429 Too Many Requests" },
+      ];
+      await withAccountingProvider(() =>
+        fixture.account("followup", { provider: "openai", model: "backup", usage: turnUsage }),
+      );
+      const queued = getFollowupQueue(key, { mode: "followup" }).items[0]!;
+      const expected = mode === "newer choice" ? "newer-choice" : manual ? picked : "backup";
+      expect(fixture.read()?.modelOverride).toBe(manual ? expected : undefined);
+      context.replyOperation.complete();
+      await context.replyOperation.ownerSettlement;
+      const prepared = await followupAdmission.prepareReplyAgentTurn({
+        queued,
+        defaults: {
+          sessionKey: key,
+          storePath: database.storePath,
+          sessionEntry: fixture.read(),
+          sessionStore: { [key]: fixture.read()! },
+          defaultModel: picked,
+          typing: createMockTypingController(),
+          typingMode: "never",
+        },
+      });
+      expect(prepared.kind).toBe("admitted");
+      if (prepared.kind === "admitted") {
+        operations.push(prepared.turn.operation);
+        try {
+          expect(prepared.turn.queued.run.model).toBe(expected);
+        } finally {
+          await prepared.turn.releaseSourceAdmission?.();
+        }
+      }
+    } finally {
+      clearSessionQueues([key], "reset");
+      clearRuntimeConfigSnapshot();
+    }
+  },
+);
+
 function setTerminalReply(
   { context }: Fixture,
   kind: "NO_REPLY" | "empty" | "hook_block",

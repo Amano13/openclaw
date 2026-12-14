@@ -118,7 +118,10 @@ export function createEmbeddedAgentPluginRuntimeRefresh(
         : {}),
       modelHasVision: undefined,
       modelThinkingCapability: undefined,
-      modelFallbackAvailability: undefined,
+      modelFallbackAvailability:
+        params.modelFallbackAvailability?.kind === "rate_limit_only"
+          ? params.modelFallbackAvailability
+          : undefined,
     };
     return {
       meta: {

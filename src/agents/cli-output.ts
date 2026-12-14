@@ -91,15 +91,15 @@ export function parseCliOutput(params: {
   return { text: params.raw.trim(), sessionId: params.fallbackSessionId };
 }
 
-export function extractCliErrorMessage(raw: string): string | null {
+export function extractCliError(raw: string) {
   const parsedRecords = decodeCliRecords(raw);
-  let errorText = "";
+  let error: { message: string; record: Record<string, unknown> } | null = null;
   for (const parsed of parsedRecords) {
     const next = collectExplicitCliErrorText(parsed);
     if (next) {
-      errorText = next;
+      error = { message: next, record: parsed };
     }
   }
 
-  return errorText || null;
+  return error;
 }

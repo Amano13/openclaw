@@ -89,6 +89,10 @@ it.each([
 it.each([
   ["rate limit", "rate_limit"],
   ["Rate limit has been exceeded.", "rate_limit"],
+  ["Rate limit for this model has been exceeded", "rate_limit"],
+  ["Rate limited, please retry in 10 seconds", "rate_limit"],
+  ["Failed to load rate limit for this model configuration.", null],
+  ["Rate limit, invalid configuration", null],
   ["Failed to load rate limiting configuration.", null],
   ["Failed to load tokens per minute configuration.", null],
   ["Rate limit: invalid configuration", null],

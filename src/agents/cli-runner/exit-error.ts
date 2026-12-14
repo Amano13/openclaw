@@ -2,7 +2,7 @@ import { isAbortError } from "../../infra/abort-signal.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import type { ResolvedCliBackend } from "../cli-backends.js";
 import type { CliOutput } from "../cli-output-contracts.js";
-import { extractCliErrorMessage } from "../cli-output.js";
+import { extractCliError } from "../cli-output.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -122,8 +122,9 @@ export function resolveCliResumeAtError(
 
 export function createCliExitFailoverError(params: CliExitFailoverErrorParams): FailoverError {
   const candidates = params.candidates.map((candidate) => candidate.trim()).filter(Boolean);
-  const structuredError =
-    candidates.map((candidate) => extractCliErrorMessage(candidate)).find(Boolean) ?? null;
+  const decoded = candidates.map((raw) => ({ raw, error: extractCliError(raw) }));
+  const structured = decoded.find((candidate) => candidate.error)?.error;
+  const structuredError = structured?.message ?? null;
   const resumeAtError = resolveCliResumeAtError(
     structuredError || candidates[0] || "CLI failed.",
     { resumeAtArg: params.resumeAtArg, resumeCheckpointId: params.resumeCheckpointId },
@@ -132,9 +133,22 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
   if (resumeAtError) {
     return resumeAtError;
   }
-  const classified = [structuredError, ...candidates]
-    .flatMap((candidate) => (candidate ? [coerceToFailoverError(candidate, params.context)] : []))
-    .find((error) => error !== null);
+  const genericSummary = structuredError !== null && /^request failed[.!]?$/i.test(structuredError);
+  const structuredEvidence =
+    genericSummary && structured
+      ? coerceToFailoverError({ ...structured.record, message: undefined }, params.context)
+      : null;
+  const classified =
+    structuredEvidence ??
+    (genericSummary
+      ? [
+          ...decoded.filter((candidate) => !candidate.error).map((candidate) => candidate.raw),
+          structuredError,
+        ]
+      : [structuredError, ...candidates]
+    )
+      .flatMap((candidate) => (candidate ? [coerceToFailoverError(candidate, params.context)] : []))
+      .find((error) => error !== null);
   const message = structuredError || classified?.message || candidates[0] || "CLI failed.";
   const reason = classified?.reason ?? "unknown";
   const code =

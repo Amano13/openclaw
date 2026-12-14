@@ -12,6 +12,38 @@ const context: Pick<FailoverError, "provider" | "model" | "sessionId" | "lane"> 
 const RESUME_AT_ARG = "--resume-session-at";
 const CHECKPOINT_UUID = "11111111-2222-3333-4444-555555555555";
 
+it.each([
+  { message: "Request failed", metadata: {}, stderr: "", reason: "timeout" },
+  {
+    message: "Request failed",
+    metadata: { status: 401 },
+    stderr: "429 Too Many Requests",
+    reason: "auth",
+  },
+  {
+    message: "HTTP 401: Invalid API key",
+    metadata: {},
+    stderr: "429 Too Many Requests",
+    reason: "auth",
+  },
+  {
+    message: "HTTP 402: insufficient credits",
+    metadata: {},
+    stderr: "429 Too Many Requests",
+    reason: "billing",
+  },
+])("preserves final CLI evidence: $message $reason", ({ message, metadata, stderr, reason }) => {
+  const record = (text: string, fields = {}) =>
+    JSON.stringify({ type: "result", is_error: true, errors: [text], ...fields });
+  const stdout = [record("429 Too Many Requests"), record(message, metadata)].join("\n");
+  expect(
+    createCliExitFailoverError({ context, candidates: [stderr, stdout], retryEmptyFailure: false }),
+  ).toMatchObject({
+    message,
+    reason,
+  });
+});
+
 function classifyExit(
   candidates: readonly string[],
   resume: { resumeAtArg?: string; resumeCheckpointId?: string },

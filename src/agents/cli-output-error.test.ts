@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CliBackendParsedJsonlEvent } from "../plugins/cli-backend.types.js";
 import type { CliOutput } from "./cli-output-contracts.js";
 import { createCliJsonlStreamingParser } from "./cli-output-stream.js";
-import { extractCliErrorMessage, formatCliOutputError, parseCliOutput } from "./cli-output.js";
+import { extractCliError, formatCliOutputError, parseCliOutput } from "./cli-output.js";
 import {
   createGeminiBackend,
   createClaudeBackend,
@@ -126,7 +126,7 @@ describe("parseCliJsonl errors", () => {
 
   it("extracts and classifies nested Claude API errors", () => {
     const { message, jsonl } = createClaudeApiErrorFixture();
-    expect(extractCliErrorMessage(jsonl)).toBe(message);
+    expect(extractCliError(jsonl)?.message).toBe(message);
     expectOutput(parseClaude(jsonl), { sessionId: "session-api-error", errorText: message });
   });
 

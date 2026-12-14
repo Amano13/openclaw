@@ -14,6 +14,7 @@ import { ensureProfileForEmail } from "../state/user-profiles.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import * as authRuntime from "./auth-profiles.runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store-runtime.js";
+import { createCliExitFailoverError } from "./cli-runner/exit-error.js";
 import { createEmbeddedRunFailoverRetryController } from "./embedded-agent-runner/run/failover-retry-controller.js";
 import { handleEmbeddedPromptFailure } from "./embedded-agent-runner/run/prompt-failure.js";
 import { FailoverError } from "./failover-error.js";
@@ -196,9 +197,11 @@ it.each([
   },
 );
 
-it.each(["exhausted", "recovered", "billing"] as const)(
+it.each(["exhausted", "recovered", "billing", "cli-exhausted", "cli-recovered"] as const)(
   "settles only the retained manual suspension after profile rotation: %s",
   async (outcome) => {
+    const recovered = outcome.endsWith("recovered");
+    const cli = outcome.startsWith("cli-");
     await withOpenClawTestState({ label: `manual-prompt-${outcome}` }, async (state) => {
       const sessionId = `manual-prompt-${outcome}`;
       const scope = {
@@ -257,6 +260,13 @@ it.each(["exhausted", "recovered", "billing"] as const)(
           modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
           run: async (provider, model) => {
             dispatched.push(`${provider}/${model}`);
+            if (cli && model === "picked") {
+              throw createCliExitFailoverError({
+                context: { provider, model, sessionId },
+                candidates: ["429 Too Many Requests"],
+                retryEmptyFailure: false,
+              });
+            }
             const store = ensureAuthProfileStore(state.agentDir());
             const runInput = {
               runParams: {
@@ -289,10 +299,7 @@ it.each(["exhausted", "recovered", "billing"] as const)(
                   agentHarness: { id: "openclaw" },
                 }),
                 advanceAttemptAuthProfile: async () => {
-                  if (
-                    second ||
-                    (model === "picked" ? outcome !== "billing" : outcome !== "recovered")
-                  ) {
+                  if (second || (model === "picked" ? outcome !== "billing" : !recovered)) {
                     return false;
                   }
                   second = true;
@@ -346,7 +353,7 @@ it.each(["exhausted", "recovered", "billing"] as const)(
             const retry = await handleEmbeddedPromptFailure(params);
             expect(retry.action).toBe("retry");
             await Promise.all(marks);
-            if (outcome === "recovered") {
+            if (recovered) {
               return "Recovered answer";
             }
             params.runtime.lastProfileId = `${provider}:second`;
@@ -355,7 +362,7 @@ it.each(["exhausted", "recovered", "billing"] as const)(
             throw new Error("billing must stop the model run");
           },
         });
-        if (outcome === "recovered") {
+        if (recovered) {
           await expect(result).resolves.toMatchObject({
             model: "backup",
             result: "Recovered answer",
@@ -376,9 +383,10 @@ it.each(["exhausted", "recovered", "billing"] as const)(
         });
         observer.mockRestore();
       }
-      const expected =
-        outcome === "recovered"
-          ? []
+      const expected = recovered
+        ? []
+        : cli
+          ? [["circuit_open", "anthropic", "backup"]]
           : [[outcome === "billing" ? "manual" : "quota_exhausted", "openai", "picked"]];
       expect(persisted).toEqual(expected);
       const entry = sessionAccessor.loadExactSessionEntryFromStoreReadOnly(scope)?.entry;

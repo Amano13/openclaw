@@ -246,9 +246,10 @@ async function runWithModelFallbackInternal<T>(
     }
   };
   const requestedCandidate = candidates.find((candidate) => candidate.routeOrigin === "requested");
+  const defersConditionalChainSuspension = () =>
+    rateLimitOnly !== undefined && onRateLimit === undefined && candidates.length > 1;
   const retainsRequestedQuotaSuspension = () =>
-    rateLimitOnly !== undefined &&
-    candidates.length > 1 &&
+    defersConditionalChainSuspension() &&
     deferredSuspension.pending?.reason === "quota_exhausted" &&
     deferredSuspension.pending.failedProvider === requestedCandidate?.provider &&
     deferredSuspension.pending.failedModel === requestedCandidate?.model;
@@ -502,7 +503,7 @@ async function runWithModelFallbackInternal<T>(
           },
         },
         deferSessionSuspension:
-          hasRemainingCandidate || onRateLimit !== undefined || retainsRequestedQuotaSuspension(),
+          hasRemainingCandidate || onRateLimit !== undefined || defersConditionalChainSuspension(),
         onDeferredSessionSuspension: recordSuspension,
         classifyResult: params.classifyResult,
         ...attemptContext(),
@@ -762,6 +763,6 @@ async function runWithModelFallbackInternal<T>(
       profileIdsByCandidate,
     })),
     attribution: runAttribution,
-    onDeferredSessionSuspension: retainsRequestedQuotaSuspension() ? recordSuspension : undefined,
+    onDeferredSessionSuspension: defersConditionalChainSuspension() ? recordSuspension : undefined,
   });
 }

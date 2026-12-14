@@ -6,10 +6,16 @@ import type { OpenClawTestState } from "../../test-utils/openclaw-test-state.js"
 import { estimateAggregateUsageCost } from "../../utils/usage-format.js";
 import type { BlockReplyPayload } from "../embedded-agent-payloads.js";
 import type { AgentHarness } from "../harness/types.js";
+import { runWithModelFallback } from "../model-fallback-runner.js";
+import {
+  modelFallbackOverrideFromAvailability,
+  resolveModelFallbackAvailability,
+} from "../model-selection-config.js";
 import { captureAgentPluginRuntimeRefresh } from "../plugin-runtime-refresh.js";
 import type { PreparedModelRuntimePluginGeneration } from "../prepared-model-runtime.types.js";
 import { completionConfig, completionModelDefinition } from "../simple-completion.test-support.js";
 import { buildEmbeddedRunnerAssistant } from "../test-helpers/embedded-agent-runner-e2e-fixtures.js";
+import { classifyEmbeddedAgentRunResultForModelFallback } from "./result-fallback-classifier.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
 import {
   mockedAcquireAgentRunPreparedModelRuntime as acquire,
@@ -139,6 +145,88 @@ afterEach(async () => {
   acquire.mockReset();
   await state?.cleanup();
 });
+
+it.each([true, false])(
+  "keeps quota routing after a runtime refresh (manual: %s)",
+  async (manual) => {
+    const helpers = await import("../embedded-agent-helpers/assistant-message-failures.js");
+    const canonical = await vi.importActual<typeof helpers>(
+      "../embedded-agent-helpers/assistant-message-failures.js",
+    );
+    using quota = vi.spyOn(helpers, "isRateLimitAssistantError");
+    quota.mockImplementation(canonical.isRateLimitAssistantError);
+    using failover = vi.spyOn(helpers, "isFailoverAssistantError");
+    failover.mockImplementation(canonical.isFailoverAssistantError);
+    using classify = vi.spyOn(helpers, "classifyAssistantFailoverReason");
+    classify.mockImplementation(canonical.classifyAssistantFailoverReason);
+    const cfg = {
+      agents: {
+        defaults: {
+          model: {
+            primary: `fixture-provider/${manual ? "ordinary" : "fixture-model"}`,
+            fallbacks: ["fixture-provider/backup"],
+          },
+        },
+      },
+    };
+    const availability = resolveModelFallbackAvailability({
+      cfg,
+      agentId: "main",
+      selectedModel: { provider: "fixture-provider", model: "fixture-model" },
+      hasSessionModelOverride: manual,
+      modelOverrideSource: manual ? "user" : undefined,
+    });
+    const fallbacksOverride = modelFallbackOverrideFromAvailability(availability);
+    const limited = buildEmbeddedRunnerAssistant({
+      provider: "fixture-provider",
+      model: "fixture-model",
+      stopReason: "error",
+      errorMessage: "Rate limit reached. Please try again in 30s.",
+      retryAfterMs: 30_000,
+      content: [],
+    });
+    queueRefresh({});
+    attempt.mockResolvedValueOnce(
+      emptyAttempt({
+        lastAssistant: limited,
+        currentAttemptAssistant: limited,
+        messagesSnapshot: [userMessage("finish the task"), limited],
+        replayMetadata: { hadPotentialSideEffects: false, replaySafe: true },
+        currentAttemptReplayMetadata: { hadPotentialSideEffects: false, replaySafe: true },
+      }),
+    );
+    finalAttempt("Recovered answer");
+    buildPayloads.mockImplementation(textPayloads);
+    const attempted: string[] = [];
+    const result = await runWithModelFallback({
+      cfg,
+      provider: "fixture-provider",
+      model: "fixture-model",
+      skipAuthProfileRuntime: true,
+      manifestPlugins: [],
+      modelFallbackAvailability: availability,
+      fallbacksOverride,
+      classifyResult: classifyEmbeddedAgentRunResultForModelFallback,
+      run: async (provider, model, options) => {
+        attempted.push(model);
+        return runAgent({
+          ...fixtureRunParams(),
+          config: cfg,
+          provider,
+          model,
+          prompt: "finish the task",
+          timeoutMs: 120_000,
+          ...options,
+          modelFallbackAvailability: availability,
+          modelFallbacksOverride: fallbacksOverride,
+        });
+      },
+    });
+    expect(result.model).toBe(manual ? "backup" : "fixture-model");
+    expect(attempted).toEqual(manual ? ["fixture-model", "backup"] : ["fixture-model"]);
+    expect(result.result.payloads).toEqual([{ text: "Recovered answer" }]);
+  },
+);
 
 it.each([false, true])(
   "rethrows a runtime admission refusal unchanged (committed: %s)",

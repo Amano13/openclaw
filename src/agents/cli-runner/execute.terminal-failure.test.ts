@@ -13,8 +13,8 @@ afterEach(() => {
   supervisorSpawnMock.mockReset();
 });
 
-it.each(
-  (["exit", "structured output"] as const).flatMap((mode) => [
+it.each([
+  ...(["exit", "structured output"] as const).flatMap((mode) => [
     {
       mode,
       errorText: "Rate limit reached. Please try again in 2s.",
@@ -27,7 +27,12 @@ it.each(
       limited: false,
     },
   ]),
-)(
+  {
+    mode: "mixed output" as const,
+    errorText: "429 Too Many Requests",
+    limited: true,
+  },
+])(
   "only activates a manual backup for a rate limit on $mode: $errorText",
   async ({ mode, errorText, limited, ...reset }) => {
     const resetAfterMs = "resetAfterMs" in reset ? reset.resetAfterMs : undefined;
@@ -41,12 +46,16 @@ it.each(
     supervisorSpawnMock.mockResolvedValueOnce(
       createManagedRun({
         ...createSuccessfulProcessExit(),
-        exitCode: mode === "exit" ? 1 : 0,
-        stderr: mode === "exit" ? errorText : "",
+        exitCode: mode === "structured output" ? 0 : 1,
+        stderr: mode === "structured output" ? "" : errorText,
         stdout:
           mode === "exit"
             ? ""
-            : JSON.stringify({ type: "result", is_error: true, errors: [errorText] }) + "\n",
+            : JSON.stringify({
+                type: "result",
+                is_error: true,
+                errors: [mode === "mixed output" ? "Request failed" : errorText],
+              }) + "\n",
       }),
     );
     let failure: unknown;

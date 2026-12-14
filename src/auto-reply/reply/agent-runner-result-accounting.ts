@@ -27,6 +27,7 @@ import { resolveFallbackOriginModel } from "./agent-runner-core.js";
 import type { AgentTurnCompaction } from "./agent-runner-execution.types.js";
 import { buildReplyDiagnosticsPayload } from "./agent-runner-result-diagnostics.js";
 import type { FinalizeReplyAgentRunInput } from "./agent-runner-result.types.js";
+import { resolveModelFallbackOptions } from "./agent-runner-run-params.js";
 import type { FollowupExecutionResult } from "./followup-turn-execution.js";
 import { drainPendingToolTasks } from "./pending-tool-task-drain.js";
 import { refreshQueuedFollowupSession } from "./queue.js";
@@ -592,10 +593,15 @@ export async function accountFollowupTurn(params: {
       previousSessionId: turn.queued.run.sessionId,
       nextSessionId: entry?.sessionId ?? turn.queued.run.sessionId,
       nextSessionFile: queueKey,
-      nextProvider: accounting.sessionModel.provider,
-      nextModel: accounting.sessionModel.model,
-      nextModelOverrideSource:
-        entry?.modelOverrideSource === "default" ? undefined : entry?.modelOverrideSource,
+      ...(resolveModelFallbackOptions(turn.queued.run).modelFallbackAvailability.kind ===
+      "rate_limit_only"
+        ? {}
+        : {
+            nextProvider: accounting.sessionModel.provider,
+            nextModel: accounting.sessionModel.model,
+            nextModelOverrideSource:
+              entry?.modelOverrideSource === "default" ? undefined : entry?.modelOverrideSource,
+          }),
       nextAuthProfileId: entry?.authProfileOverride,
       nextAuthProfileIdSource: resolveCollapsedSessionAuthPinSource(entry),
     });
