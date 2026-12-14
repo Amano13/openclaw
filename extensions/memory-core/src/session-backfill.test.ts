@@ -584,6 +584,7 @@ describe("runSessionBackfill", () => {
       ownerMessage("Keep this excerpt with an added paragraph."),
       ownerMessage("Keep the unindented continuation."),
       ownerMessage("Keep the fenced example."),
+      ownerMessage("Keep the quoted example."),
       ownerMessage("Keep the inline correction."),
       ownerMessage("Original without marker."),
       ownerMessage("Remove this imported excerpt."),
@@ -592,9 +593,9 @@ describe("runSessionBackfill", () => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const authored = "My handwritten note.\r\nNo final newline";
     await fs.writeFile(file, authored);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(8);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(9);
     expect(await fs.readFile(file, "utf8")).toBe(authored);
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(8);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(9);
     const output = await fs.readFile(file, "utf8");
     expect(output).toContain("Remove this imported excerpt.");
     expect(output.endsWith("\n\n" + authored)).toBe(true);
@@ -606,6 +607,7 @@ describe("runSessionBackfill", () => {
       file,
       output
         .replace("Meet on Tuesday.", "Meet on Thursday.")
+        .replace(/^.*Keep the quoted example\..*$/mu, "> $&\n>   Quoted continuation.")
         .replace(/^.*Original without marker\..*$/mu, "- Corrected without marker.")
         .replace(/^.*Keep the inline correction\..*$/mu, "$& Extra clarification.")
         .replace(/^.*Keep the fenced example\..*$/mu, "```md\n$&\n```")
@@ -622,6 +624,7 @@ describe("runSessionBackfill", () => {
     const kept = await fs.readFile(file, "utf8");
     expect(kept).toContain("Meet on Thursday.");
     expect(kept).toContain("Extra clarification.");
+    expect(kept).toMatch(/> - [^\n]*Keep the quoted example\.[^\n]*\n> {3}Quoted continuation\./u);
     expect(kept).toContain("Corrected without marker.");
     expect(kept).not.toContain("Remove the first imported excerpt.");
     expect(kept).toMatch(/```md\n[^\n]*Keep the fenced example\.[^\n]*\n```/u);

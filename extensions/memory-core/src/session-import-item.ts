@@ -3,7 +3,7 @@ import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/sess
 
 const IMPORT_IDENTITY = /<!-- openclaw:session-import:([^:\s]+):([^:\s]+):([\w-]{43}) -->/gu;
 const IMPORT_MARKER = new RegExp(`(?:^|\\s)${IMPORT_IDENTITY.source}\\s*$`, "u");
-const IMPORT_START = /^\s*(?:[-*+]|\d+[.)])\s+\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
+const IMPORT_CITATION = /\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
 const markdown = new MarkdownIt("commonmark").disable("inline");
 
 type ImportItem = {
@@ -40,11 +40,11 @@ export function indexSessionImportItems(content: string, lines: readonly string[
   for (let start = 0; start < lines.length; start++) {
     const first = lines[start]!;
     const range = ranges.get(start);
-    const citation = IMPORT_START.exec(first);
+    const citation = IMPORT_CITATION.exec(first);
     let marker = IMPORT_MARKER.exec(first);
     let end = start + 1;
-    if (citation) {
-      const limit = range?.end ?? end;
+    if (range && (marker || citation)) {
+      const limit = range.end;
       for (let i = end; i <= limit && i < lines.length; i++) {
         const line = lines[i]!;
         const next = IMPORT_MARKER.exec(line);
@@ -52,9 +52,11 @@ export function indexSessionImportItems(content: string, lines: readonly string[
           break;
         }
         if (next) {
+          if (marker || !citation) {
+            break;
+          }
           const source = citation[2]!.split("/").at(-1)!;
           if (
-            marker ||
             next[1] !== citation[1] ||
             (next[2] !== source && next[2] !== parseUsageCountedSessionIdFromFileName(source))
           ) {

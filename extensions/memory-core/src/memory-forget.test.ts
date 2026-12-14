@@ -418,6 +418,27 @@ describe("memory forget", () => {
     expect(scrub(target + block + marker + "\n")).toBe(target + block);
   });
 
+  it.each([
+    ["> - ", ">   "],
+    ["> > 1. ", "> >    "],
+    ["1. ", "   "],
+  ])("forgets the parsed item rather than only its marker line (%s)", (prefix, continuation) => {
+    const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
+    const neighbor = "- [main/sessions/main/other#L2] Keep this.\n";
+    for (const first of [true, false]) {
+      const content = `${prefix}[main/sessions/main/target#L1] Private${first ? " " + marker : ""}\n${continuation}continuation${first ? "" : " " + marker}\n\n${neighbor}`;
+      expect(
+        scrubMemoryContent({
+          content,
+          sessionIds: new Set(["target"]),
+          agentId: "main",
+          entryKeys: new Set(),
+          corpusSnippets: new Set(),
+        }).content,
+      ).toBe(neighbor);
+    }
+  });
+
   it("forgets continuations after a first-line marker without consuming neighboring Markdown", () => {
     const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
     const sibling = " - [main/sessions/main/other#L2] Keep this.\n";
