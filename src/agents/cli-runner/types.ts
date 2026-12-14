@@ -58,6 +58,7 @@ type CliSessionRetryParams = {
 export type RunCliAgentParams = Pick<
   RunEmbeddedAgentParams,
   | "conversationToolPolicy"
+  | "modelFallbackAvailability"
   | "trustedInternalHandoff"
   | "trigger"
   | "finalizePromptForResolvedTools"

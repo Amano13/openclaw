@@ -82,30 +82,36 @@ afterEach(() => {
 });
 
 describe("runCliAgentWithLifecycle", () => {
-  it("resets Fast Mode at turn end for a legacy manual pick", async () => {
-    const runId = "legacy-manual-fast-reset";
-    const progress = { offAnnounced: true, resetAnnounced: false };
-    const lease = await createContextEngineLogicalTurnLease({
-      identity: { runId, sessionId: "session-1" },
-    });
-    mockCliEvents([]);
-    try {
-      await runCliAgentWithLifecycle({
-        runId,
-        runParams: createRunParams(runId, {
-          sessionEntry: { sessionId: "session-1", updatedAt: 1, modelOverride: "claude" },
-          isFinalFallbackAttempt: false,
-          fastMode: "auto",
-          fastModeAutoProgressState: progress,
-          contextEngineLogicalTurnLease: lease,
-        }),
+  it.each([true, false])(
+    "resets Fast Mode only for a conditional manual fallback: %s",
+    async (conditional) => {
+      const runId = "legacy-manual-fast-reset";
+      const progress = { offAnnounced: true, resetAnnounced: false };
+      const lease = await createContextEngineLogicalTurnLease({
+        identity: { runId, sessionId: "session-1" },
       });
-      expect(progress.resetAnnounced).toBe(false);
-    } finally {
-      await lease.dispose();
-    }
-    expect(progress.resetAnnounced).toBe(true);
-  });
+      mockCliEvents([]);
+      try {
+        await runCliAgentWithLifecycle({
+          runId,
+          runParams: createRunParams(runId, {
+            sessionEntry: { sessionId: "session-1", updatedAt: 1, modelOverride: "claude" },
+            modelFallbackAvailability: conditional
+              ? { kind: "rate_limit_only", models: ["fixture/backup"] }
+              : { kind: "active", source: "explicit", models: ["fixture/backup"] },
+            isFinalFallbackAttempt: false,
+            fastMode: "auto",
+            fastModeAutoProgressState: progress,
+            contextEngineLogicalTurnLease: lease,
+          }),
+        });
+        expect(progress.resetAnnounced).toBe(false);
+      } finally {
+        await lease.dispose();
+      }
+      expect(progress.resetAnnounced).toBe(conditional);
+    },
+  );
 
   it("settles workspace attribution before launching a CLI backend", async () => {
     const entered = createDeferred();

@@ -536,6 +536,7 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
             }
             const plan = await planCandidate(provider, model, agentHarnessRuntimeOverride);
             const result = await params.runCandidate(provider, model, {
+              modelFallbackAvailability,
               resolvedModelSelection,
               modelFallbacksOverride: selection.fallbacksOverride,
               agentHarnessRuntimeOverride,

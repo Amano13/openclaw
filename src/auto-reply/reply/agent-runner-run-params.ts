@@ -170,6 +170,9 @@ export function buildFallbackCandidateTurnParams(params: AgentFallbackCandidateC
     fastModeStartedAtMs: params.fastModeStartedAtMs,
     fastModeAutoProgressState: params.fastModeAutoProgressState,
     isFinalFallbackAttempt: params.isFinalFallbackAttempt,
+    ...(params.modelFallbackAvailability
+      ? { modelFallbackAvailability: params.modelFallbackAvailability }
+      : {}),
     resolvedModelSelection: params.resolvedModelSelection,
     modelRoutingProvenance: params.modelRoutingProvenance,
     modelFallbacksOverride: params.modelFallbacksOverride,
