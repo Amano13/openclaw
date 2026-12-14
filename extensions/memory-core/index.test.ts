@@ -364,6 +364,7 @@ describe("memory-core plugin runtime registration", () => {
         "memory.sessionBackfill.apply",
         "memory.sessionBackfill.apply.markdown",
         "memory.sessionBackfill.apply.markdown.owner",
+        "memory.sessionBackfill.apply.owner",
         "memory.sessionBackfill.preview",
         "memory.sessionBackfill.preview.markdown",
         "memory.sessionBackfill.preview.markdown.owner",
@@ -371,6 +372,7 @@ describe("memory-core plugin runtime registration", () => {
         "memory.sessionBackfill.rollback",
         "memory.sessionBackfill.rollback.markdown",
         "memory.sessionBackfill.rollback.markdown.owner",
+        "memory.sessionBackfill.rollback.owner",
       ]);
       expect(registerService.mock.calls.map(([service]) => service.id)).toEqual([
         "memory-core-standing-intents",

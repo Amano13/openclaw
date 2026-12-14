@@ -414,7 +414,10 @@ describe("memory forget", () => {
     const adjacent = "- Keep the adjacent item.\n";
     await fs.writeFile(
       file,
-      adjacent + remaining.replace("note for", "note\n  for").replace("-->\n", "-->  \n"),
+      adjacent +
+        remaining
+          .replace("launch note for", "launch\n  note\n  1. for")
+          .replace("-->\n", "-->  \n"),
     );
     await forget("project.jsonl");
     expect(await readText(file)).toBe(adjacent + note);

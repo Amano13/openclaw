@@ -31,9 +31,14 @@ function importedItem(lines: string[], start: number) {
   const first = lines[start] ?? "";
   let marker = IMPORT_MARKER.exec(first);
   if (!marker && /^\s*[-*+]\s+\[[^\]\s]+\/sessions\/[^\]]+#L\d+\]/u.test(first)) {
+    const indent = first.search(/\S/u);
     while (end + 1 < lines.length) {
       const next = lines[end + 1] ?? "";
-      if (/^\s*(?:$|(?:[-*+]|\d+[.)]|#{1,6})\s)/u.test(next)) {
+      const nextIndent = next.search(/\S/u);
+      if (
+        nextIndent < 0 ||
+        (nextIndent <= indent && /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next))
+      ) {
         break;
       }
       end++;

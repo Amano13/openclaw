@@ -84,12 +84,12 @@ describe("session backfill gateway methods", () => {
 
   it("keeps legacy preview read-only and all owner operations admin-only", () => {
     const { methods } = createHarness();
-    expect(methods.get("memory.sessionBackfill.preview.owner")?.scope).toBe("operator.admin");
     for (const operation of ["preview", "apply", "rollback"]) {
       const method = `memory.sessionBackfill.${operation}`;
       const expectedScope = operation === "preview" ? "operator.read" : "operator.admin";
       expect(methods.get(method)?.scope).toBe(expectedScope);
       expect(methods.get(`${method}.markdown`)?.scope).toBe(expectedScope);
+      expect(methods.get(`${method}.owner`)?.scope).toBe("operator.admin");
       expect(methods.get(`${method}.markdown.owner`)?.scope).toBe("operator.admin");
     }
   });
@@ -98,6 +98,14 @@ describe("session backfill gateway methods", () => {
     "rejects staging-era %s without touching workspace files",
     async (method) => {
       const { methods } = createHarness();
+      const cli = await invoke(methods, `${method}.owner`, {
+        agentId: "main",
+        expectedOwnerId: "current",
+      });
+      expectInvalid(
+        cli,
+        "Update the CLI before changing session imports. This Gateway writes workspace Markdown, not diary entries.",
+      );
       const respond = await invoke(methods, method, { agentId: "main" });
       expect(executeBatchMock).not.toHaveBeenCalled();
       expectInvalid(
