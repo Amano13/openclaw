@@ -495,6 +495,7 @@ describe("runSessionBackfill", () => {
       file,
       output
         .replace("Keep this excerpt after editing.", "Manually updated note.")
+        .replace(/Remove this imported excerpt\.[^\n]*/u, "$&\n<div>Keep this note.</div>")
         .replace(/Keep the unindented continuation\.[^\n]*/u, "$&\nMore context.")
         .replace(
           /Keep this excerpt with an added paragraph\.[^\n]*/u,
@@ -512,6 +513,7 @@ describe("runSessionBackfill", () => {
     expect(kept).toContain("  My continuation.\n\n  A second paragraph.");
     expect(kept.endsWith(authored)).toBe(true);
     expect(kept).not.toContain("Remove this imported excerpt.");
+    expect(kept).toContain("<div>Keep this note.</div>");
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
     ).toBe(0);

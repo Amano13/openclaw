@@ -18,7 +18,7 @@ import {
   listWorkspaceDirectory,
   readWorkspaceText,
 } from "./memory-workspace-files.js";
-import { readSessionImportItem } from "./session-import-item.js";
+import { indexSessionImportItems } from "./session-import-item.js";
 import {
   renderSessionCorpusLine,
   releasedSessionMessageHash,
@@ -472,13 +472,14 @@ export async function rewindSessionBackfillIngestionState(params: {
     const filePath = await excerptPath(params.workspaceDir, params.agentId, day);
     const previous = await readMemoryContent(filePath, params.workspaceDir);
     const lines = previous.split("\n");
+    const imports = indexSessionImportItems(previous, lines);
     const retained: string[] = [];
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index]!;
-      const item = readSessionImportItem(lines, index);
+      const item = imports.get(index);
       if (item && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0)) && !item.edited) {
         removed++;
-        index = item.after - 1;
+        index += item.lineCount - 1;
       } else {
         retained.push(line);
       }

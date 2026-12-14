@@ -1,6 +1,6 @@
 import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 import { escapeRegExp } from "openclaw/plugin-sdk/text-utility-runtime";
-import { readSessionImportItem } from "./session-import-item.js";
+import { indexSessionImportItems } from "./session-import-item.js";
 
 export function referencesSession(
   value: string,
@@ -33,6 +33,8 @@ export function scrubMemoryContent(params: {
   agentId: string;
 }): { content: string; removedEntries: number; removedLines: number } {
   const lines = params.content.split("\n");
+  const originalLength = lines.length;
+  const imports = indexSessionImportItems(params.content, lines);
   const corpusSnippets = [...params.corpusSnippets];
   let removedEntries = 0;
   let removedLines = 0;
@@ -52,15 +54,15 @@ export function scrubMemoryContent(params: {
       index = start - 1;
       continue;
     }
-    const imported = readSessionImportItem(lines, index);
+    const imported = imports.get(index + originalLength - lines.length);
     if (imported) {
       if (imported.agentId === params.agentId && params.sessionIds.has(imported.sessionId)) {
-        const count = imported.after - index;
+        const count = imported.lineCount;
         lines.splice(index, count);
         removedLines += count;
         index--;
       } else {
-        index = imported.after - 1;
+        index += imported.lineCount - 1;
       }
       continue;
     }

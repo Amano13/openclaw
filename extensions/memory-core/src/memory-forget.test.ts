@@ -386,6 +386,20 @@ describe("memory forget", () => {
     expect(await h.readEntries(DREAMING_MEMORY_BACKUP_NAMESPACE)).toEqual([backup(retainedMemory)]);
   });
 
+  it.each(["<div>Keep this note.</div>", "***", "---", "> A quotation.", "~~~\ncode\n~~~"])(
+    "keeps the adjacent Markdown block %s",
+    (block) => {
+      const result = scrubMemoryContent({
+        content: `- [main/sessions/main/target#L1] Imported <!-- openclaw:session-import:main:target:${"a".repeat(43)} -->\n${block}\n`,
+        sessionIds: new Set(["target"]),
+        agentId: "main",
+        entryKeys: new Set(),
+        corpusSnippets: new Set(),
+      });
+      expect(result.content).toBe(`${block}\n`);
+    },
+  );
+
   it("forgets continuations after a first-line marker without consuming neighboring Markdown", () => {
     const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
     const sibling = " - [main/sessions/main/other#L2] Keep this.\n";
