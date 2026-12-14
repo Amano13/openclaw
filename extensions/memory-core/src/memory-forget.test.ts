@@ -426,12 +426,13 @@ describe("memory forget", () => {
     const remaining = await readText(file);
     expect(remaining).toContain("Private launch note for project.jsonl.");
     expect(remaining).not.toContain("Private launch note for project. ");
-    const adjacent = "- Keep the adjacent item.\n";
+    const adjacent = "- [main/sessions/main/other#L1] Keep the adjacent item.\n\n";
     await fs.writeFile(
       file,
       adjacent +
+        " " +
         remaining
-          .replace("launch note for", "launch\n  note\n\n  1. for")
+          .replace("launch note for", "launch\n   note\n\n   1. for")
           .replace("-->\n", "-->  \n"),
     );
     await forget("project.jsonl");

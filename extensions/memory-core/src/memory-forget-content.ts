@@ -26,12 +26,23 @@ const LINEAGE_MARKER = /^\s*<!--\s*openclaw-memory-lineage:[^\n]*?-->\s*$/u;
 
 const IMPORT_MARKER = /(?:^|\s)<!-- openclaw:session-import:([^:\s]+):([^:\s]+):[\w-]{43} -->\s*$/u;
 
+const IMPORT_START = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
+
+function markdownIndent(prefix: string) {
+  let column = 0;
+  for (const character of prefix) {
+    column += character === "\t" ? 4 - (column % 4) : 1;
+  }
+  return column;
+}
+
 function importedItem(lines: string[], start: number) {
   let end = start;
   const first = lines[start] ?? "";
   let marker = IMPORT_MARKER.exec(first);
-  if (!marker && /^\s*[-*+]\s+\[[^\]\s]+\/sessions\/[^\]]+#L\d+\]/u.test(first)) {
-    const indent = first.search(/\S/u);
+  const citation = !marker && IMPORT_START.exec(first);
+  if (citation) {
+    const contentColumn = markdownIndent(citation[1]!);
     let paragraphBreak = false;
     while (end + 1 < lines.length) {
       const next = lines[end + 1] ?? "";
@@ -42,8 +53,9 @@ function importedItem(lines: string[], start: number) {
         continue;
       }
       if (
-        nextIndent <= indent &&
-        (paragraphBreak || /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next))
+        IMPORT_START.test(next) ||
+        (markdownIndent(next.slice(0, nextIndent)) < contentColumn &&
+          (paragraphBreak || /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next)))
       ) {
         break;
       }
@@ -51,6 +63,13 @@ function importedItem(lines: string[], start: number) {
       end++;
       marker = IMPORT_MARKER.exec(next);
       if (marker) {
+        const source = citation[3]!.split("/").at(-1)!;
+        if (
+          marker[1] !== citation[2] ||
+          (marker[2] !== source && marker[2] !== parseUsageCountedSessionIdFromFileName(source))
+        ) {
+          return undefined;
+        }
         break;
       }
     }
