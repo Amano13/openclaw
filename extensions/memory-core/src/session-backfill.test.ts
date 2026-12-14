@@ -27,6 +27,7 @@ import {
 } from "./dreaming-state.js";
 import { registerSessionBackfillGatewayMethods } from "./session-backfill-gateway.js";
 import { executeSessionBackfillBatch, runSessionBackfill } from "./session-backfill.js";
+import { releasedSessionMessageHash } from "./session-ingestion.js";
 import {
   seedCanonicalTranscript,
   withoutHostSessionAdmissionReads,
@@ -257,6 +258,43 @@ describe("runSessionBackfill", () => {
       await outcome;
       discovery.mockRestore();
     }
+  });
+
+  it("distinguishes old nightly hashes from ambiguous manual staging receipts", async () => {
+    const workspaceDir = await createIsolatedWorkspace("legacy-nightly-");
+    const content = "My weekly meeting is Thursday.";
+    await seedOwner("staged", content);
+    const scope = "main:staged";
+    const stateKey = "main:sessions/main/staged";
+    const snippet = `User: ${content}`;
+    const hash = releasedSessionMessageHash(
+      scope,
+      Date.parse("2026-02-01T10:00:00.000Z"),
+      2,
+      snippet,
+    );
+    await writeSessionIngestionState(workspaceDir, {
+      version: 3,
+      files: {},
+      seenMessages: { [scope]: [hash] },
+    });
+    const dir = path.join(workspaceDir, "memory/.dreams/session-corpus");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, "2026-02-01.txt"),
+      `[main/sessions/main/staged#L2] ${snippet}\n`,
+    );
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(1);
+    await writeMemoryCoreWorkspaceEntry({
+      workspaceDir,
+      namespace: SESSION_BACKFILL_REWIND_NAMESPACE,
+      key: "manual",
+      value: { version: 1, candidates: [{ scope, stateKey, hash, contentIndex: 0 }] },
+    });
+    expect(await runBackfill(workspaceDir)).toMatchObject({
+      candidateCount: 0,
+      legacyProgress: [{ count: 1 }],
+    });
   });
 
   it.each(["manual", "nightly"])(

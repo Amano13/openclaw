@@ -282,11 +282,7 @@ async function executeSessionBackfillBatchCore(
     archiveFiles: params.archiveFiles ?? [],
     admissionPolicy: resolveAdmissionPolicy(params.pluginConfig),
   });
-  const journal = await openSessionBackfillJournal(
-    workspaceDir,
-    params.agentId,
-    state.seenMessages,
-  );
+  const journal = await openSessionBackfillJournal(workspaceDir, params.agentId);
   const collected = await collectSessionBackfillCandidates({
     journal,
     sources,

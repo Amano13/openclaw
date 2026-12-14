@@ -75,7 +75,7 @@ const APP_ROUTE_DEFINITIONS = {
   roles: { path: "/settings/roles" },
   automation: { path: "/settings/automation", aliases: ["/automation"] },
   mcp: { path: "/settings/mcp", aliases: ["/mcp"] },
-  memory: { path: "/settings/memory" },
+  memory: { path: "/settings/memory", aliases: ["/settings/memory/dreams"] },
   search: { path: "/settings/search" },
   talk: { path: "/settings/talk" },
   infrastructure: { path: "/settings/infrastructure", aliases: ["/infrastructure"] },

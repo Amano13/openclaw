@@ -12,7 +12,6 @@ import {
   SESSION_BACKFILL_REWIND_NAMESPACE,
   writeMemoryCoreWorkspaceEntry,
 } from "./dreaming-state.js";
-import { referencesSession } from "./memory-forget-content.js";
 import { captureMemoryMutationAuthority } from "./memory-mutation-authority.js";
 import {
   inspectWorkspaceFile,
@@ -121,12 +120,12 @@ function hasReleasedQuote(
   index: ReleasedQuotes,
   source: string,
   snippet: string,
-  acceptsLine?: (line: number) => boolean,
+  acceptsLine: (line: number) => boolean,
 ) {
   for (const [width, group] of index.get(source) ?? []) {
     const text = renderSessionCorpusLine(source, group.line, snippet).slice(width);
     const ordinals = group.quotes.get(text);
-    if (ordinals && (!acceptsLine || ordinals.some(acceptsLine))) {
+    if (ordinals?.some(acceptsLine)) {
       return true;
     }
   }
@@ -137,9 +136,7 @@ function indexCorpusDay(day: string, raw: string) {
   const lines = raw ? raw.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n") : [];
   const positions = Map.groupBy(lines.keys(), (index) => lines[index]!);
   let outputs: Map<string, number> | undefined;
-  let released: ReleasedQuotes | undefined;
   return {
-    count: (rendered: string) => positions.get(rendered)?.length ?? 0,
     findOutput(output: string) {
       if (!outputs) {
         outputs = new Map();
@@ -150,18 +147,6 @@ function indexCorpusDay(day: string, raw: string) {
         }
       }
       return outputs.get(output);
-    },
-    hasReleasedQuote(source: string, snippet: string) {
-      if (!released) {
-        released = new Map();
-        for (const line of positions.keys()) {
-          indexReleasedQuote(released, line);
-        }
-      }
-      return (
-        hasReleasedQuote(released, source, snippet) ||
-        positions.has(renderSessionCorpusLine(source, 1, snippet))
-      );
     },
   };
 }
@@ -247,11 +232,7 @@ export type SessionBackfillCandidate = SessionIngestionCandidate & {
   existingCorpusLine?: { day: string; output: string; line: number };
 };
 
-export async function openSessionBackfillJournal(
-  workspaceDir: string,
-  agentId: string,
-  seenMessages: Record<string, string[]>,
-) {
+export async function openSessionBackfillJournal(workspaceDir: string, agentId: string) {
   const corpusDir = path.join(workspaceDir, SESSION_CORPUS_RELATIVE_DIR);
   const readDay = (day: string) =>
     readWorkspaceText(workspaceDir, path.join(corpusDir, day + ".txt")).catch(emptyIfMissing(""));
@@ -260,46 +241,18 @@ export async function openSessionBackfillJournal(
     getOrCreate(days, day, async () => indexCorpusDay(day, await readDay(day)));
   let corpusFiles: ReturnType<typeof listWorkspaceDirectory> | undefined;
   const undated = new Map<string, Promise<ReleasedQuotes>>();
-  const releasedSeen = new Map<string, Set<string>>();
-  const oldSeen = (scope: string) =>
-    getOrCreate(releasedSeen, scope, () => new Set(seenMessages[scope]?.filter(isReleasedHash)));
   const prior = await readBackfillHistory(workspaceDir, agentId);
 
   async function matchesRelease(candidate: SessionIngestionCandidate) {
     const { timestampMs, hashes, sqliteScope } = candidate.released;
+    if (hashes.some((hash) => hash && prior.releasedByHash.has(hash))) {
+      return true;
+    }
     if (timestampMs > 0) {
-      const sources = new Set(
-        hashes.flatMap((hash) =>
-          hash ? (prior.releasedByHash.get(hash) ?? []).map(historicalSource) : [],
-        ),
-      );
-      if (!sources.size) {
-        return false;
-      }
-      const possibleDays = new Set([candidate.day]);
-      for (const offset of [-86_400_000, 0, 86_400_000]) {
-        const date = new Date(timestampMs + offset);
-        if (Number.isFinite(date.getTime())) {
-          possibleDays.add(date.toISOString().slice(0, 10));
-        }
-      }
-      for (const day of possibleDays) {
-        const corpus = await corpusDay(day);
-        for (const source of sources) {
-          if (corpus.hasReleasedQuote(source, candidate.snippet)) {
-            return true;
-          }
-        }
-      }
       return false;
     }
-
     const scopes = sqliteScope ? [candidate.scope, sqliteScope] : [candidate.scope];
-    const origin = candidate.sessionOrigin;
-    if (
-      !origin ||
-      !scopes.some((scope) => prior.releasedByScope.has(scope) || oldSeen(scope).size)
-    ) {
+    if (!candidate.sessionOrigin || !scopes.some((scope) => prior.releasedByScope.has(scope))) {
       return false;
     }
     const quotes = await getOrCreate(undated, candidate.scope, async () => {
@@ -307,14 +260,7 @@ export async function openSessionBackfillJournal(
       const knownSources = new Set(
         scopes.flatMap((scope) => (prior.releasedByScope.get(scope) ?? []).map(historicalSource)),
       );
-      const sessionIds = new Set([origin.sessionId]);
-      const accepted = new Map<string, boolean>();
-      const accept = (source: string) =>
-        getOrCreate(
-          accepted,
-          source,
-          () => knownSources.has(source) || referencesSession(source, origin.agentId, sessionIds),
-        );
+      const accept = (source: string) => knownSources.has(source);
       corpusFiles ??= listWorkspaceDirectory(workspaceDir, corpusDir).catch(emptyIfMissing([]));
       for (const file of await corpusFiles) {
         if (file.isFile() && /^\d{4}-\d{2}-\d{2}\.txt$/u.test(file.name)) {
@@ -330,8 +276,8 @@ export async function openSessionBackfillJournal(
         scopes.some((scope) => {
           const hash = releasedSessionMessageHash(scope, 0, line, candidate.snippet);
           return (
-            oldSeen(scope).has(hash) ||
-            prior.releasedByHash.get(hash)?.some((item) => historicalSource(item) === source)
+            prior.releasedByHash.get(hash)?.some((item) => historicalSource(item) === source) ===
+            true
           );
         }),
       ),

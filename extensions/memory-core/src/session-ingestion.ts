@@ -524,7 +524,10 @@ async function scanSessionEntryLines(
     if (state.seen.has(hash) || (alreadySeen && !params.includePreviouslySeen)) {
       return;
     }
-    if (!alreadySeen && (recent.has(physicalHash) || (legacyHash && legacySeen?.has(legacyHash)))) {
+    if (
+      !params.includePreviouslySeen &&
+      (recent.has(physicalHash) || (legacyHash && legacySeen?.has(legacyHash)))
+    ) {
       state.progressBlockIndex ??= index;
       state.legacyMatch ??= { firstLine: lineNumber, count: 0 };
       state.legacyMatch.count++;
