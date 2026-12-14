@@ -899,12 +899,13 @@ describe("runWithModelFallback", () => {
   });
 
   it.each([
-    ["rate_limit", true],
-    ["rate_limit", false],
-    ["timeout", true],
+    ["rate_limit", true, "user"],
+    ["rate_limit", false, "user"],
+    ["rate_limit", true, undefined],
+    ["timeout", true, "user"],
   ] as const)(
-    "handles %s on a manual chat selection (configured primary: %s)",
-    async (reason, hasPrimary) => {
+    "handles %s on a manual chat selection (configured primary: %s, source: %s)",
+    async (reason, hasPrimary, modelOverrideSource) => {
       const cfg = hasPrimary
         ? makeCfg()
         : makeCfg({
@@ -916,7 +917,7 @@ describe("runWithModelFallback", () => {
         agentId: "main",
         selectedModel,
         hasSessionModelOverride: true,
-        modelOverrideSource: "user",
+        modelOverrideSource,
       });
       const failure = new FailoverError(reason, { reason, ...selectedModel });
       const run = recoverAfter(failure);

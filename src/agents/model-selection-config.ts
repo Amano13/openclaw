@@ -106,9 +106,6 @@ export function resolveModelFallbackAvailability(params: {
     hasSessionModelOverride =
       primary?.provider !== params.selectedModel.provider ||
       primary.model !== params.selectedModel.model;
-    if (hasSessionModelOverride && params.modelOverrideSource !== "user") {
-      return { kind: "disabled_by_model_override" };
-    }
     rateLimitOnly = hasSessionModelOverride;
   }
   const hiddenSubagent = isSubagentSessionKey(params.sessionKey);
