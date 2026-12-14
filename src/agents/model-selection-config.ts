@@ -103,11 +103,8 @@ export function resolveModelFallbackAvailability(params: {
       return { kind: "disabled_by_model_override" };
     }
     const primary = resolveDefaultModelForAgent({ cfg: params.cfg, agentId: params.agentId });
-    if (!primary) {
-      return { kind: "disabled_by_model_override" };
-    }
     hasSessionModelOverride =
-      primary.provider !== params.selectedModel.provider ||
+      primary?.provider !== params.selectedModel.provider ||
       primary.model !== params.selectedModel.model;
     if (hasSessionModelOverride && params.modelOverrideSource !== "user") {
       return { kind: "disabled_by_model_override" };

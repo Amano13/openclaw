@@ -503,17 +503,25 @@ async function runCliAgentWithLifecycleInternal(
     throw err;
   } finally {
     if (
-      params.runParams.isFinalFallbackAttempt !== false &&
       params.runParams.fastMode === "auto" &&
       fastModeAutoProgressState.offAnnounced &&
       !fastModeAutoProgressState.resetAnnounced
     ) {
-      fastModeAutoProgressState.resetAnnounced = true;
-      await emitFastModeAutoProgress({
-        enabled: true,
-        elapsedSeconds: 0,
-        fastAutoOnSeconds: fastModeAutoOnSeconds,
-      });
+      const reset = async () => {
+        if (!fastModeAutoProgressState.resetAnnounced) {
+          fastModeAutoProgressState.resetAnnounced = true;
+          await emitFastModeAutoProgress({
+            enabled: true,
+            elapsedSeconds: 0,
+            fastAutoOnSeconds: fastModeAutoOnSeconds,
+          });
+        }
+      };
+      if (params.runParams.isFinalFallbackAttempt !== false) {
+        await reset();
+      } else if (params.runParams.sessionEntry?.modelOverrideSource === "user") {
+        params.runParams.contextEngineLogicalTurnLease?.onDispose("manual-model-fast-reset", reset);
+      }
     }
   }
 }

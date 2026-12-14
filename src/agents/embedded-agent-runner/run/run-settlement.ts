@@ -100,6 +100,14 @@ export async function settleEmbeddedRun(input: {
   }
   if (params.isFinalFallbackAttempt !== false) {
     await runInput.progressController.maybeEmitFastModeAutoResetBestEffort();
+  } else if (
+    params.modelFallbackAvailability?.kind === "rate_limit_only" &&
+    runInput.progressController.fastModeAutoProgressState.offAnnounced
+  ) {
+    params.contextEngineLogicalTurnLease?.onDispose(
+      "manual-model-fast-reset",
+      runInput.progressController.maybeEmitFastModeAutoResetBestEffort,
+    );
   }
   if (ownedContextEngineLease) {
     forgetPromptBuildDrainCacheForRun(params.runId);

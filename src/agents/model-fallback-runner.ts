@@ -153,7 +153,11 @@ async function runWithModelFallbackInternal<T>(
     ? undefined
     : takeStickyRateLimitFallback(params, candidates);
   candidates = stickyFallback?.candidates ?? candidates;
-  await params.prepareCandidateChain?.(rateLimitOnly ? candidates.slice(0, 1) : candidates);
+  if (rateLimitOnly) {
+    await params.prepareCandidateChain?.(candidates.slice(0, 1), candidates.slice(1));
+  } else {
+    await params.prepareCandidateChain?.(candidates);
+  }
   const userLockedAuthProfileId = params.userLockedAuthProfileId?.trim() || undefined;
   const authRuntime =
     !params.skipAuthProfileRuntime &&

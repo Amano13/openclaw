@@ -184,6 +184,27 @@ async function withSettlementFixture(
   });
 }
 
+it("resets auto fast mode after a manual turn finishes without using its backup", async () => {
+  await withSettlementFixture(async (fixture) => {
+    const { createContextEngineLogicalTurnLease } =
+      await import("../../harness/context-engine-logical-turn.js");
+    const { runParams, progressController } = fixture.input.runInput;
+    const lease = await createContextEngineLogicalTurnLease({ identity: runParams });
+    runParams.contextEngineLogicalTurnLease = lease;
+    runParams.modelFallbackAvailability = { kind: "rate_limit_only", models: ["fixture/backup"] };
+    runParams.isFinalFallbackAttempt = false;
+    runParams.fastMode = "auto";
+    progressController.fastModeAutoProgressState.offAnnounced = true;
+    try {
+      await fixture.settle();
+      expect(progressController.fastModeAutoProgressState.resetAnnounced).toBe(false);
+    } finally {
+      await lease.dispose();
+    }
+    expect(progressController.fastModeAutoProgressState.resetAnnounced).toBe(true);
+  });
+});
+
 describe("MCP run lifetime", () => {
   it("retires a run-owned transient successor without a durable commit", async () => {
     await withSettlementFixture(async (fixture) => {

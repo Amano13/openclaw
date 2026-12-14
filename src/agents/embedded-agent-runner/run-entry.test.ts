@@ -3,8 +3,12 @@ import { buildReplyUsageState } from "../../auto-reply/reply/reply-usage-state.j
 import { prepareSessionUsageUpdate } from "../../auto-reply/reply/session-usage.js";
 import * as runtimeConfig from "../../config/runtime-snapshot.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import { LegacyContextEngine } from "../../context-engine/legacy.js";
+import { registerContextEngineInRegistry } from "../../context-engine/registry.js";
 import * as runRegistry from "../../infra/agent-run-registry.js";
 import { resolveModelCostConfig } from "../../model-catalog/usage-pricing.js";
+import { createEmptyPluginRegistry } from "../../plugins/registry-empty.js";
+import { withPluginRuntimeRegistryScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { estimateAggregateUsageCostAsync } from "../../utils/usage-format.js";
 import type { NormalizedUsage } from "../usage.js";
 import { makeModel } from "./model.test-harness.js";
@@ -244,6 +248,47 @@ describe("runEmbeddedAgentEntry", () => {
     expect(state.selectAgentHarness.mock.calls.map(([call]) => call.provider)).toEqual([
       "primary-provider",
     ]);
+  });
+
+  it("checks dormant CLI capabilities without booting the backup", async () => {
+    const registry = createEmptyPluginRegistry();
+    registerContextEngineInRegistry(registry, "legacy", () => new LegacyContextEngine(), "core");
+    registerContextEngineInRegistry(
+      registry,
+      "strict",
+      () =>
+        Object.assign(new LegacyContextEngine(), {
+          info: {
+            id: "strict",
+            name: "Strict",
+            hostRequirements: {
+              "agent-run": { requiredCapabilities: ["assemble-before-prompt"] },
+            },
+          },
+        }),
+      "plugin:strict",
+    );
+    state.cliBackends.add("fallback-provider");
+    state.runWithModelFallback.mockImplementationOnce(async (params: FallbackRunnerParams) => {
+      await params.prepareCandidateChain?.(
+        [],
+        [{ ...fallbackRoute, routeOrigin: "configured-fallback", routeResolution: "raw" }],
+      );
+      const result = await params.run(params.provider, params.model, initialAttemptOptions(params));
+      return { outcome: "completed", ...primaryRoute, result, attempts: [] };
+    });
+    await withPluginRuntimeRegistryScope(registry, () =>
+      runEntry({
+        selection: { ...primaryRoute, cfg: { plugins: { slots: { contextEngine: "strict" } } } },
+        runCandidate: async (provider, model, options) => {
+          expect(options.contextEngineLogicalTurnLease.degradedReason).toContain(
+            "assemble-before-prompt",
+          );
+          expect(state.ensureSelectedAgentHarnessPlugin).not.toHaveBeenCalled();
+          return makeResult({ provider, model });
+        },
+      }),
+    );
   });
 
   it("registers lazy harness plugins before selecting preflight hosts", async () => {

@@ -898,10 +898,18 @@ describe("runWithModelFallback", () => {
     });
   });
 
-  it.each(["rate_limit", "timeout"] as const)(
-    "handles %s on a manual chat selection",
-    async (reason) => {
-      const cfg = makeCfg();
+  it.each([
+    ["rate_limit", true],
+    ["rate_limit", false],
+    ["timeout", true],
+  ] as const)(
+    "handles %s on a manual chat selection (configured primary: %s)",
+    async (reason, hasPrimary) => {
+      const cfg = hasPrimary
+        ? makeCfg()
+        : makeCfg({
+            agents: { defaults: { model: { fallbacks: ["anthropic/claude-haiku-3-5"] } } },
+          });
       const selectedModel = { provider: "ollama", model: "selected" };
       const modelFallbackAvailability = resolveModelFallbackAvailability({
         cfg,

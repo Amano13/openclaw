@@ -332,18 +332,27 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
         skipAuthProfileRuntime: await sessionPlacementUsesWorkerInference(params.identity),
         abortSignal: params.abortSignal,
         resolveAgentHarnessRuntimeOverride: resolveCandidateRuntime,
-        prepareCandidateChain: async (candidates) => {
-          for (const candidate of candidates) {
+        prepareCandidateChain: async (candidates, dormant) => {
+          const hosts =
+            dormant?.length &&
+            contextEngineLogicalTurnLease.engine.info.hostRequirements?.["agent-run"]
+              ?.requiredCapabilities.length
+              ? [...candidates, ...dormant]
+              : candidates;
+          for (const candidate of hosts) {
+            const metadataOnly = candidate.routeOrigin !== "requested" && dormant !== undefined;
             try {
               const agentHarnessRuntimeOverride = resolveCandidateRuntime(
                 candidate.provider,
                 candidate.model,
               );
-              await prepareHarnessRuntime({
-                provider: candidate.provider,
-                model: candidate.model,
-                ...(agentHarnessRuntimeOverride ? { agentHarnessRuntimeOverride } : {}),
-              });
+              if (!metadataOnly) {
+                await prepareHarnessRuntime({
+                  provider: candidate.provider,
+                  model: candidate.model,
+                  ...(agentHarnessRuntimeOverride ? { agentHarnessRuntimeOverride } : {}),
+                });
+              }
               const route = resolveCandidateRoute(
                 candidate.provider,
                 candidate.model,
@@ -381,6 +390,9 @@ async function runEmbeddedAgentEntryInternal<T extends EmbeddedAgentRunResult>(
                 requiresDurableCommit: false,
               });
             } catch {
+              if (metadataOnly) {
+                continue;
+              }
               contextEngineLogicalTurnLease.degradeBeforeStart(
                 "a model fallback candidate harness could not be validated before dispatch",
               );
