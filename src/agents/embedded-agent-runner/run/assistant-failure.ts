@@ -396,6 +396,7 @@ export async function handleEmbeddedAssistantFailure(input: {
     details: ConstructorParameters<typeof FailoverError>[1],
   ): never => {
     const error = new FailoverError(message, {
+      errorType: assistantSignal?.errorType,
       ...details,
       ...(errorCopy?.providerAuthored
         ? { userMessage: errorCopy.text, providerAuthoredUserMessage: true }

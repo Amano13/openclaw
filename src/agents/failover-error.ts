@@ -543,6 +543,7 @@ export function describeFailoverError(err: unknown): {
   reason?: FailoverReason;
   status?: number;
   code?: string;
+  errorType?: string;
   provider?: string;
   model?: string;
   profileId?: string;
@@ -567,6 +568,7 @@ export function describeFailoverError(err: unknown): {
       reason: err.reason,
       status: normalizeFailoverStatus(err.status, err.code),
       code: err.code,
+      errorType: err.errorType,
       provider: err.provider,
       model: err.model,
       profileId: err.profileId,
@@ -582,6 +584,7 @@ export function describeFailoverError(err: unknown): {
     reason: resolveFailoverReasonFromError(err) ?? undefined,
     status: signal.status,
     code: signal.code,
+    errorType: signal.errorType,
     provider: signal.provider,
   };
 }
@@ -632,6 +635,7 @@ export function coerceToFailoverError(
           status,
           statusInferred: err.statusInferred,
           code: err.code,
+          errorType: err.errorType,
           userMessage: err.userMessage,
           providerAuthoredUserMessage: err.providerAuthoredUserMessage,
           rawError:
@@ -689,6 +693,7 @@ export function coerceToFailoverError(
         status,
         statusInferred: signal.status === undefined ? true : undefined,
         code,
+        errorType: signal.errorType,
         rawError: message,
         cause: err instanceof Error ? err : undefined,
         timeout: context?.timeout,

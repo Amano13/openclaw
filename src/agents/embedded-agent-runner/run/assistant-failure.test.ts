@@ -1,6 +1,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { configureAiTransportHost, getAiTransportHost } from "../../../../packages/ai/src/host.js";
+import { createAnthropicMessagesTransportStreamFn } from "../../../../packages/ai/src/transports/anthropic-transport-stream.js";
 import type { Context } from "../../../../packages/ai/src/types.js";
 import { projectProviderError } from "../../../../packages/ai/src/utils/provider-error.js";
 import {
@@ -845,6 +847,91 @@ describe("assistant failure fallback guards", () => {
   beforeEach(() => {
     providerRuntimeMocks.classifyProviderFailoverSignalWithPlugin.mockReset();
   });
+
+  it.each([{ type: "rate_limit_error" }, { code: "RATE_LIMIT_ERROR" }])(
+    "recovers a manual selection from a structured Anthropic stream error: %j",
+    async (descriptor) => {
+      const { default: plugin } = await loadBundledPluginFacade<{
+        default: OpenClawPluginDefinition;
+      }>({ pluginId: "anthropic", artifactBasename: "index.js" });
+      const { api, providers } = createCapturedPluginRegistration({ id: "anthropic" });
+      plugin.register?.(api);
+      const providerOwner = providers.find((provider) => provider.id === "anthropic");
+      expect(providerOwner).toBeDefined();
+      providerRuntimeMocks.classifyProviderFailoverSignalWithPlugin.mockImplementation(
+        ({ context }) => providerOwner?.classifyFailoverReason?.(context),
+      );
+      const host = getAiTransportHost();
+      configureAiTransportHost({
+        ...host,
+        buildModelFetch: () => async () =>
+          new Response(
+            `event: error\ndata: ${JSON.stringify({
+              type: "error",
+              error: { ...descriptor, message: "Rate limit exceeded" },
+            })}\n\n`,
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          ),
+      });
+      try {
+        const selected = makeProviderModelFixture<"anthropic-messages">({
+          id: "picked",
+          provider: "anthropic",
+          api: "anthropic-messages",
+          baseUrl: "https://api.anthropic.com",
+        });
+        const onError = vi.fn(({ error }: { error: unknown }) => {
+          expect(error).toBeInstanceOf(FailoverError);
+          if (error instanceof Error) {
+            expect(buildRealtimeVoiceAgentErrorProviderResult(error)).toEqual({
+              error: error.message,
+            });
+          }
+        });
+        const result = await runWithModelFallback({
+          cfg: undefined,
+          provider: selected.provider,
+          model: selected.id,
+          manifestPlugins: [],
+          skipAuthProfileRuntime: true,
+          modelFallbackAvailability: { kind: "rate_limit_only", models: ["openai/backup"] },
+          onError,
+          run: async (provider, model) => {
+            if (provider !== selected.provider) {
+              return model;
+            }
+            const stream = await createAnthropicMessagesTransportStreamFn()(
+              selected,
+              { messages: [{ role: "user", content: "Respond", timestamp: 1 }] },
+              { apiKey: "synthetic-credential" },
+            );
+            const assistant = await stream.result();
+            expect(assistant).toMatchObject({
+              stopReason: "error",
+              errorMessage: "Rate limit exceeded",
+              ...(descriptor.type
+                ? { errorType: descriptor.type }
+                : { errorCode: descriptor.code }),
+            });
+            const input = makeAssistantFailureInput(assistant, { fallbackConfigured: false });
+            input.providerOwner = providerOwner;
+            await handleEmbeddedAssistantFailure(input);
+            throw new Error("Expected the provider failure to propagate");
+          },
+        });
+        expect(result).toMatchObject({ result: "backup", provider: "openai", model: "backup" });
+        expect(onError).toHaveBeenCalledWith(
+          expect.objectContaining({
+            attempt: 1,
+            total: 2,
+            error: expect.objectContaining({ reason: "rate_limit", statusInferred: true }),
+          }),
+        );
+      } finally {
+        configureAiTransportHost(host);
+      }
+    },
+  );
 
   it.each(["Model is not cached at", "Model file is damaged or incomplete at"])(
     "surfaces llama.cpp cache repair once without empty-error retries: %s",

@@ -988,9 +988,13 @@ describe("runWithModelFallback", () => {
         retryEmptyFailure: false,
       });
       const run = recoverAfter(failure);
+      const onFallbackStep = vi.fn();
+      const onError = vi.fn();
       const result = runWithModelFallback({
         model: "picked",
         run,
+        onFallbackStep,
+        onError,
         modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
       });
       if (providerLimited) {
@@ -998,6 +1002,10 @@ describe("runWithModelFallback", () => {
       } else {
         await expect(result).rejects.toMatchObject({ reason: "rate_limit", status: 429 });
         expect(run).toHaveBeenCalledOnce();
+        expect(onFallbackStep).toHaveBeenCalledWith(
+          expect.objectContaining({ fallbackStepFinalOutcome: "chain_exhausted" }),
+        );
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ attempt: 1, total: 1 }));
       }
     },
   );
@@ -1032,8 +1040,10 @@ describe("runWithModelFallback", () => {
             : {}),
         }),
       );
+      const onFallbackStep = vi.fn();
       const result = runWithModelFallback({
         agentDir,
+        onFallbackStep,
         sessionId: "manual-cooldown",
         model: "picked",
         modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
@@ -1047,6 +1057,15 @@ describe("runWithModelFallback", () => {
           attempts: [{ model: "picked", reason: "rate_limit" }],
         });
         expect(suspend).not.toHaveBeenCalled();
+        expect(onFallbackStep.mock.calls.map(([step]) => step)).toMatchObject([
+          {
+            fallbackStepFromModel: "openai/picked",
+            fallbackStepToModel: "anthropic/backup",
+            fallbackStepFromFailureReason: "rate_limit",
+            fallbackStepFinalOutcome: "next_fallback",
+          },
+          { fallbackStepFinalOutcome: "succeeded" },
+        ]);
       } else {
         await expect(result).rejects.toThrow();
         expect(suspend).toHaveBeenCalledWith(

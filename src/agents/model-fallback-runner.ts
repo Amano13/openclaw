@@ -17,8 +17,8 @@ import {
 } from "./failover-error.js";
 import { shouldPreserveTransientCooldownProbeSlot } from "./failover-policy.js";
 import { MODEL_MEMORY_FAILURE_NOTICE } from "./failover/assistant-request-failure-copy.js";
-import { classifyFailoverReasonFromCode } from "./failover/classification-rules.js";
-import { isLikelyContextOverflowError } from "./failover/classify.js";
+import { failoverReasonFromClassification } from "./failover/classification-rules.js";
+import { classifyFailoverSignal, isLikelyContextOverflowError } from "./failover/classify.js";
 import { extractFailoverHttpStatus } from "./failover/retry-evidence.js";
 import type { FailoverReason } from "./failover/signal.js";
 import {
@@ -273,38 +273,40 @@ async function runWithModelFallbackInternal<T>(
     if (operatorAuthority?.modelPolicy?.allows(candidateRef) === false) {
       continue;
     }
-    const nextCandidateIndex = resolveNextFallbackCandidateIndex({
-      candidates,
-      currentIndex: i,
-      excludedProviders: tlsFailedProviders,
-    });
-    const nextCandidate = candidates[nextCandidateIndex];
-    const hasRemainingCandidate = nextCandidate !== undefined;
+    const getNextCandidate = () =>
+      candidates[
+        resolveNextFallbackCandidateIndex({
+          candidates,
+          currentIndex: i,
+          excludedProviders: tlsFailedProviders,
+        })
+      ];
+    const hasRemainingCandidate = getNextCandidate() !== undefined;
     const isPrimary = candidate.routeOrigin === "requested";
     const requestedModel =
       requestedCandidate !== undefined &&
       candidate.provider === requestedCandidate.provider &&
       candidate.model === requestedCandidate.model;
-    const attemptContext = { attempt: i + 1, total: candidates.length };
-    const candObs = {
+    const attemptContext = () => ({ attempt: i + 1, total: candidates.length });
+    const candObs = () => ({
       ...runObs,
       candidate,
-      ...attemptContext,
-      nextCandidate,
+      ...attemptContext(),
+      nextCandidate: getNextCandidate(),
       isPrimary,
       requestedModelMatched: requestedModel,
-    };
+    });
     const observeCandidateDecision = (
       decision: ModelFallbackDecisionParams["decision"],
       extra: Partial<ModelFallbackDecisionParams> = {},
-    ) => observeDecision({ decision, ...candObs, ...extra });
+    ) => observeDecision({ decision, ...candObs(), ...extra });
     const pushSkippedAttempt = (
       reason: FailoverReason,
       details: Omit<FallbackAttempt, "provider" | "model" | "reason" | "code">,
     ) => attempts.push({ ...candidateRef, ...details, reason, code: MODEL_FALLBACK_SKIPPED_CODE });
     const recordFailure = async (error: unknown, next: ModelFallbackCandidate | undefined) => {
-      await observeFailedCandidate({ attempts, ...candObs, error, nextCandidate: next });
-      await params.onError?.({ ...candidateRef, error, ...attemptContext });
+      await observeFailedCandidate({ attempts, ...candObs(), error, nextCandidate: next });
+      await params.onError?.({ ...candidateRef, error, ...attemptContext() });
     };
     let candidateHarnessAuth;
     try {
@@ -509,7 +511,7 @@ async function runWithModelFallbackInternal<T>(
         deferSessionSuspension: hasRemainingCandidate || onRateLimit !== undefined,
         onDeferredSessionSuspension: recordSuspension,
         classifyResult: params.classifyResult,
-        ...attemptContext,
+        ...attemptContext(),
         attribution: runAttribution,
         abortSignal: params.abortSignal,
       });
@@ -544,7 +546,7 @@ async function runWithModelFallbackInternal<T>(
       !(await params.canFallbackAfterError({
         ...candidateRef,
         error: err,
-        ...attemptContext,
+        ...attemptContext(),
       }))
     ) {
       throw err;
@@ -652,7 +654,7 @@ async function runWithModelFallbackInternal<T>(
       lastError = switchNormalized;
       await observeFailedCandidate({
         attempts,
-        ...candObs,
+        ...candObs(),
         error: switchNormalized,
       });
       continue;
@@ -664,7 +666,13 @@ async function runWithModelFallbackInternal<T>(
       if (
         (evidence.status === 429 && !normalized.statusInferred) ||
         extractFailoverHttpStatus(evidence.rawError ?? evidence.message) === 429 ||
-        classifyFailoverReasonFromCode(evidence.code) === "rate_limit" ||
+        failoverReasonFromClassification(
+          classifyFailoverSignal({
+            provider: evidence.provider ?? candidate.provider,
+            code: evidence.code,
+            errorType: evidence.errorType,
+          }),
+        ) === "rate_limit" ||
         evidence.rateLimitResetAt !== undefined
       ) {
         enableRateLimitFallback("rate_limit");

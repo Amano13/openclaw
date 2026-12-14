@@ -61,6 +61,7 @@ export class FailoverError extends Error {
   readonly status?: number;
   readonly statusInferred?: true;
   readonly code?: string;
+  readonly errorType?: string;
   readonly rawError?: string;
   readonly userMessage?: string;
   readonly providerAuthoredUserMessage?: true;
@@ -92,6 +93,7 @@ export class FailoverError extends Error {
     this.status = params.status;
     this.statusInferred = params.statusInferred;
     this.code = params.code;
+    this.errorType = params.errorType;
     this.rawError = params.rawError;
     this.userMessage = params.userMessage;
     this.providerAuthoredUserMessage = params.providerAuthoredUserMessage;
