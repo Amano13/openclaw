@@ -341,33 +341,43 @@ describe("memory-core plugin runtime registration", () => {
     ]);
   });
 
-  it("keeps manual imports without contributing services or memory tools to Knowledge", () => {
-    const registerGatewayMethod = vi.fn<OpenClawPluginApi["registerGatewayMethod"]>();
-    const registerCli = vi.fn();
-    const unexpected = () => {
-      throw new Error("unexpected non-owner registration");
-    };
-    plugin.register(
-      createTestPluginApi({
-        id: "memory-core",
-        runtime: hostRuntime,
-        config: indexConfig("knowledge"),
-        registerGatewayMethod,
-        registerCli,
-        registerService: unexpected,
-        registerTool: unexpected,
-        registerMemoryCapability: unexpected,
-        on: unexpected,
-      }),
-    );
-    expect(registerGatewayMethod.mock.calls.map(([name]) => name).toSorted()).toEqual(
-      ["apply", "preview", "rollback"].flatMap((operation) => [
-        `memory.sessionBackfill.${operation}`,
-        `memory.sessionBackfill.${operation}.markdown.owner`,
-      ]),
-    );
-    expect(registerCli).toHaveBeenCalledOnce();
-  });
+  it.each(["full", "memory-backend"] as const)(
+    "keeps manual imports without services or tools alongside Knowledge (%s)",
+    (registrationMode) => {
+      const registerMemoryCapability = vi.fn<OpenClawPluginApi["registerMemoryCapability"]>();
+      const registerGatewayMethod = vi.fn<OpenClawPluginApi["registerGatewayMethod"]>();
+      const registerCli = vi.fn();
+      const unexpected = () => {
+        throw new Error("unexpected non-owner registration");
+      };
+      plugin.register(
+        createTestPluginApi({
+          id: "memory-core",
+          runtime: hostRuntime,
+          config: indexConfig("knowledge"),
+          registerGatewayMethod,
+          registerCli,
+          registerService: unexpected,
+          registerTool: unexpected,
+          registrationMode,
+          registerMemoryCapability,
+          on: unexpected,
+        }),
+      );
+      expect(registerGatewayMethod.mock.calls.map(([name]) => name).toSorted()).toEqual(
+        ["apply", "preview", "rollback"].flatMap((operation) => [
+          `memory.sessionBackfill.${operation}`,
+          `memory.sessionBackfill.${operation}.markdown.owner`,
+        ]),
+      );
+      expect(registerCli).toHaveBeenCalledOnce();
+      if (registrationMode === "memory-backend") {
+        expect(registerMemoryCapability.mock.calls[0]?.[0].runtime).toBeDefined();
+      } else {
+        expect(registerMemoryCapability).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it.each([
     { cleanupOwner: "stop", cleanupFails: false },

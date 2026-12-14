@@ -199,7 +199,7 @@ export function registerMemoryCli(program: Command, hostOptions?: MemoryCoreRunt
       memoryCliNumberOption("--limit-days", "positive integer"),
       DEFAULT_SESSION_BACKFILL_LIMIT_DAYS,
     )
-    .option("--apply", "Import trusted session excerpts into searchable memory", false)
+    .option("--apply", "Write trusted session excerpts to workspace memory files", false)
     .option("--rollback", "Remove unchanged session excerpts imported for this agent", false)
     .option(
       "--archive-files <path...>",

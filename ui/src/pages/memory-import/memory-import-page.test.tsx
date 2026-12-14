@@ -839,7 +839,7 @@ describe("MemoryImportPage", () => {
     findButton(page, "backfill-apply")?.click();
 
     await waitForMemoryImport(() =>
-      expect(page.textContent).toContain("Imported into searchable memory: 3"),
+      expect(page.textContent).toContain("Imported to workspace files: 3"),
     );
     expect(page.textContent).toContain("left out some messages to avoid duplicates");
     expect(applyCalls).toBe(3);
@@ -854,7 +854,7 @@ describe("MemoryImportPage", () => {
     }
     setDate(from, "2026-07-01");
     flush();
-    expect(page.textContent).not.toContain("Imported into searchable memory: 3");
+    expect(page.textContent).not.toContain("Imported to workspace files: 3");
   });
 
   it("guides a rejected file import back to the current plan without losing its selection", async () => {
@@ -970,7 +970,7 @@ describe("MemoryImportPage", () => {
       expect(page.querySelector("[role='alert']")).toBeNull();
       expect(calls).toBe(earlierBatch ? 2 : 1);
       if (earlierBatch) {
-        expect(page.textContent).toContain("1 imported into searchable memory");
+        expect(page.textContent).toContain("1 written to workspace files");
       }
       expect(request.mock.calls.at(-1)).toEqual([
         method,
@@ -1014,7 +1014,7 @@ describe("MemoryImportPage", () => {
       expect(page.querySelector("[role='alert']")).toBeNull();
       const progress = page.querySelector(".memory-import__backfill-progress");
       if (candidates > 0) {
-        expect(progress?.textContent).toContain("1 imported into searchable memory");
+        expect(progress?.textContent).toContain("1 written to workspace files");
       } else {
         expect(progress).toBeNull();
       }

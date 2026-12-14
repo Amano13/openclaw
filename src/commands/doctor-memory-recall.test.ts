@@ -28,6 +28,10 @@ it.each(["keep", "export", "discard"] as const)(
       for (const file of preserved) {
         await fs.writeFile(path.join(workspace, file), "user data\n");
       }
+      const inlinePath = path.join(workspace, "memory/2026-01-01.md");
+      const daily =
+        "user data\n\n## Light Sleep\n<!-- openclaw:dreaming:light:start -->\n- generated\n<!-- openclaw:dreaming:light:end -->\n";
+      await fs.writeFile(inlinePath, daily);
       await fs.writeFile(reportPath, content);
       await appendMemoryHostEvent(workspace, {
         type: "memory.dream.completed",
@@ -35,7 +39,8 @@ it.each(["keep", "export", "discard"] as const)(
         outcome: "completed",
         phase: "light",
         lineCount: 1,
-        storageMode: "separate",
+        storageMode: "both",
+        inlinePath,
         reportPath,
       });
       await maybeRepairMemoryRecallHealth({
@@ -61,8 +66,52 @@ it.each(["keep", "export", "discard"] as const)(
         );
       }
       for (const file of preserved) {
-        expect(await fs.readFile(path.join(workspace, file), "utf8")).toBe("user data\n");
+        expect(await fs.readFile(path.join(workspace, file), "utf8")).toBe(
+          path.join(workspace, file) === inlinePath ? daily : "user data\n",
+        );
       }
     });
   },
 );
+
+it("preserves edited and uncorroborated reports even with unchanged timestamps", async () => {
+  await withOpenClawTestState({ label: "edited-reports" }, async (state) => {
+    const workspace = path.join(state.root, "workspace");
+    const folder = path.join(workspace, "memory/dreaming/light");
+    await fs.mkdir(folder, { recursive: true });
+    const reportPath = path.join(folder, "2026-01-01.md");
+    const inlinePath = path.join(workspace, "memory/2026-01-01.md");
+    const original = "# Light Sleep\n\n- generated\n";
+    await fs.writeFile(reportPath, original);
+    await fs.writeFile(
+      inlinePath,
+      "## Light Sleep\n<!-- openclaw:dreaming:light:start -->\n- generated\n<!-- openclaw:dreaming:light:end -->\n",
+    );
+    const mtime = (await fs.stat(reportPath)).mtime;
+    await appendMemoryHostEvent(workspace, {
+      type: "memory.dream.completed",
+      timestamp: new Date().toISOString(),
+      outcome: "completed",
+      phase: "light",
+      lineCount: 1,
+      storageMode: "both",
+      reportPath,
+      inlinePath,
+    });
+    const prompter = createDoctorPrompterFixture(true, true);
+    const select = vi.spyOn(prompter, "selectRuntimeRepair").mockResolvedValue("discard");
+    for (const content of [original + "My note\n", "# Light Sleep\n\n- my edit\n", original]) {
+      if (content === original) {
+        await fs.unlink(inlinePath);
+      }
+      await fs.writeFile(reportPath, content);
+      await fs.utimes(reportPath, mtime, mtime);
+      await maybeRepairMemoryRecallHealth({
+        cfg: { agents: { defaults: { workspace } } },
+        prompter,
+      });
+      expect(select).not.toHaveBeenCalled();
+      expect(await fs.readFile(reportPath, "utf8")).toBe(content);
+    }
+  });
+});

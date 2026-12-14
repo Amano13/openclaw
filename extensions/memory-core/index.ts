@@ -226,12 +226,13 @@ export default definePluginEntry({
       runInBackgroundContext: api.lifecycle.runInBackgroundContext,
     } satisfies MemoryCoreRuntimeHost;
     configureMemoryCoreState(openKeyedStore);
-    if (api.registrationMode !== "memory-backend") {
-      registerSessionBackfillGatewayMethods(api);
-      registerMemoryCoreCli(api, host);
-      if (normalizePluginsConfig(api.config.plugins).slots.memory !== api.id) {
-        return;
-      }
+    registerSessionBackfillGatewayMethods(api);
+    registerMemoryCoreCli(api, host);
+    if (
+      api.registrationMode !== "memory-backend" &&
+      normalizePluginsConfig(api.config.plugins).slots.memory !== api.id
+    ) {
+      return;
     }
     const memoryRuntime = createLazyMemoryRuntime(host);
     let indexStartup: Promise<void> | undefined;

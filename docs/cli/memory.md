@@ -487,7 +487,7 @@ Dates are inclusive in the configured user timezone or the local timezone. `--li
 
 Only eligible owner and agent messages are included. Tool output, untrusted turns, forgotten sessions, and [excluded sources](/reference/memory-config#memory-admission-policy) stay out. `--archive-files <path...>` can inspect external transcripts offline, but ownership claims in those files do not make them trusted.
 
-Imported excerpts are ordinary searchable Markdown under `memory/session-backfill/<agent-id>/YYYY-MM-DD.md`. They follow workspace memory access and indexing rules even when session search is off. If file watching is disabled, run `openclaw memory index --agent main` after importing or rolling back. Imports do not rewrite your daily notes, `MEMORY.md`, or original conversations.
+Imported excerpts are ordinary workspace Markdown under `memory/session-backfill/<agent-id>/YYYY-MM-DD.md`. Memory Core indexes them even when session search is off. Knowledge searches its own vault, not these files. If file watching is disabled, run `openclaw memory index --agent main` after importing or rolling back. Imports do not rewrite your daily notes, `MEMORY.md`, or original conversations.
 
 If an earlier version staged excerpts without publishing them to Markdown, preview and apply the import again. OpenClaw checks the original transcripts against current exclusions. You do not need to reset the import or remove existing notes.
 

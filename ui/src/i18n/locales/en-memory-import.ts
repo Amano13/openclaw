@@ -76,7 +76,7 @@ const enMemoryImport = {
     backfill: {
       title: "From past sessions",
       subtitle:
-        "Import trusted excerpts from past sessions into searchable memory files. Your original conversations stay unchanged.",
+        "Import trusted excerpts into workspace files without changing your conversations. Search finds them only if your memory provider indexes these files.",
       dateRange: "Session date range",
       dateRangeHint: "Leave both dates blank to scan the full available range.",
       from: "From",
@@ -94,11 +94,11 @@ const enMemoryImport = {
       legacyMatches:
         "OpenClaw left out some messages to avoid duplicates. It couldn’t tell whether they’d already been imported.",
       noCandidates: "No new trusted session candidates were found.",
-      progress: "Processed {days} days · {staged} imported into searchable memory",
+      progress: "Processed {days} days · {staged} written to workspace files",
       processedCandidates: "{count} session candidates processed",
       processedDayCountOne: "{count} day processed",
       processedDayCount: "{count} days processed",
-      complete: "Imported into searchable memory: {count}",
+      complete: "Imported to workspace files: {count}",
       rollbackConfirmTitle: "Rollback session backfill?",
       rollbackConfirmDescription:
         "Remove only unchanged excerpts imported for this agent. Edited excerpts, other notes and original conversations stay in place.",

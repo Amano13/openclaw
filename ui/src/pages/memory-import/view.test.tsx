@@ -230,7 +230,7 @@ describe("renderMemoryImport", () => {
     },
     {
       surface: "progress",
-      expectedSummary: "Imported into searchable memory: 1",
+      expectedSummary: "Imported to workspace files: 1",
       props: {
         backfillProgress: {
           days: 1,

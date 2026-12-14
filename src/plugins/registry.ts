@@ -54,6 +54,7 @@ import type {
   PluginRegistryParams,
 } from "./registry-types.js";
 import { validateJsonSchemaValue } from "./schema-validator.js";
+import { providesWorkspaceMemoryImports } from "./slots.js";
 import type { PluginSubagentProfile, RegisteredSubagentProfile } from "./subagent-profile.types.js";
 import type { OpenClawPluginApi, PluginRegistrationMode } from "./types.js";
 
@@ -529,7 +530,19 @@ export function createPluginRegistry(registryOptions: PluginRegistryParams) {
             }
           : {}),
         ...(registrationCapabilities.memoryBackend
-          ? { registerMemoryCapability: bound.registerMemoryCapability }
+          ? {
+              registerMemoryCapability: bound.registerMemoryCapability,
+              ...(providesWorkspaceMemoryImports(
+                record.origin,
+                record.id,
+                normalizePluginsConfig(params.config.plugins).slots.memory,
+              )
+                ? {
+                    registerGatewayMethod: bound.registerGatewayMethod,
+                    registerCli: bound.registerCli,
+                  }
+                : {}),
+            }
           : {
               registerCli: bound.registerCli,
               ...(registrationMode === "cli-metadata"

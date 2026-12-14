@@ -12,7 +12,7 @@ import { resolveMemoryDoctorAgentScopes } from "./doctor-memory-scope.js";
 import type { DoctorPrompter } from "./doctor-prompter.js";
 import { maybeRepairWorkspaceMemoryHealth } from "./doctor-workspace.js";
 
-const reportTitles = { light: "Light Sleep", rem: "REM Sleep", deep: "Deep Sleep" };
+const reportTitles = { light: "Light Sleep", rem: "REM Sleep" };
 const exportDir = "memory/dreaming/exported";
 
 async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
@@ -42,6 +42,7 @@ async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
     if (
       event.type !== "memory.dream.completed" ||
       event.outcome !== "completed" ||
+      event.phase === "deep" ||
       !event.reportPath ||
       event.storageTruncated
     ) {
@@ -51,16 +52,25 @@ async function retireReports(workspaceDir: string, prompter: DoctorPrompter) {
     const relative = path.join("memory", "dreaming", event.phase, name);
     if (
       !/^\d{4}-\d{2}-\d{2}\.md$/.test(name) ||
-      event.reportPath !== path.join(workspaceDir, relative)
+      event.reportPath !== path.join(workspaceDir, relative) ||
+      event.inlinePath !== path.join(workspaceDir, "memory", name)
     ) {
       continue;
     }
     const file = await files.read(relative).catch(() => undefined);
-    if (
-      !file ||
-      file.stat.mtimeMs >= recordedAt + 1 ||
-      !file.buffer.toString("utf8").startsWith(`# ${reportTitles[event.phase]}\n\n`)
-    ) {
+    if (!file || file.stat.mtimeMs >= recordedAt + 1) {
+      continue;
+    }
+    const daily = await files.read(path.join("memory", name)).catch(() => undefined);
+    const title = reportTitles[event.phase];
+    const start = `## ${title}\n<!-- openclaw:dreaming:${event.phase}:start -->\n`;
+    const end = `\n<!-- openclaw:dreaming:${event.phase}:end -->`;
+    const parts = daily?.buffer.toString("utf8").split(start);
+    if (parts?.length !== 2 || !parts[1]) {
+      continue;
+    }
+    const block = parts[1].split(end);
+    if (block.length !== 2 || !file.buffer.equals(Buffer.from(`# ${title}\n\n${block[0]}\n`))) {
       continue;
     }
     reports.set(relative, createHash("sha256").update(file.buffer).digest("hex"));
