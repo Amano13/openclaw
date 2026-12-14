@@ -473,15 +473,16 @@ describe("runSessionBackfill", () => {
     const workspaceDir = await createIsolatedWorkspace("manual-import-");
     await seedCanonicalTranscript("manual-import", [
       ownerMessage("Keep this excerpt after editing."),
+      ownerMessage("Keep this excerpt with an added paragraph."),
       ownerMessage("Remove this imported excerpt."),
     ]);
     const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
     await fs.mkdir(path.dirname(file), { recursive: true });
     const authored = "My handwritten note.\r\nNo final newline";
     await fs.writeFile(file, authored);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(2);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(3);
     expect(await fs.readFile(file, "utf8")).toBe(authored);
-    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(2);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(3);
     const output = await fs.readFile(file, "utf8");
     expect(output).toContain("Remove this imported excerpt.");
     expect((await runBackfill(workspaceDir, { apply: true })).candidateCount).toBe(0);
@@ -490,19 +491,26 @@ describe("runSessionBackfill", () => {
     expect(await fs.readFile(file, "utf8")).toBe(output);
     await fs.writeFile(
       file,
-      output.replace("Keep this excerpt after editing.", "Manually updated note."),
+      output
+        .replace("Keep this excerpt after editing.", "Manually updated note.")
+        .replace(
+          /Keep this excerpt with an added paragraph\.[^\n]*/u,
+          "$&\n  My continuation.\n\n  A second paragraph.",
+        ),
     );
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
     ).toBe(1);
     const kept = await fs.readFile(file, "utf8");
     expect(kept).toContain("Manually updated note.");
+    expect(kept).toContain("Keep this excerpt with an added paragraph.");
+    expect(kept).toContain("  My continuation.\n\n  A second paragraph.");
     expect(kept.endsWith(authored)).toBe(true);
     expect(kept).not.toContain("Remove this imported excerpt.");
     expect(
       (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
     ).toBe(0);
-    expect((await runBackfill(workspaceDir)).candidateCount).toBe(2);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(3);
     await expect(fs.stat(path.join(workspaceDir, "DREAMS.md"))).rejects.toMatchObject({
       code: "ENOENT",
     });

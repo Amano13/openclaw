@@ -472,8 +472,15 @@ export async function rewindSessionBackfillIngestionState(params: {
     const previous = await readMemoryContent(filePath, params.workspaceDir);
     const next = previous
       .split("\n")
-      .filter((line) => {
+      .filter((line, index, lines) => {
         if (!outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0))) {
+          return true;
+        }
+        let nextLine = index + 1;
+        while (nextLine < lines.length && !lines[nextLine]?.trim()) {
+          nextLine++;
+        }
+        if (/^(?: {2}| ?\t)/u.test(lines[nextLine] ?? "")) {
           return true;
         }
         removed++;
