@@ -899,13 +899,14 @@ describe("runWithModelFallback", () => {
   });
 
   it.each([
-    ["rate_limit", true, "user"],
-    ["rate_limit", false, "user"],
-    ["rate_limit", true, undefined],
-    ["timeout", true, "user"],
+    ["rate_limit", true, "user", 429],
+    ["rate_limit", false, "user", 429],
+    ["rate_limit", true, undefined, 429],
+    ["rate_limit", true, "user", undefined],
+    ["timeout", true, "user", undefined],
   ] as const)(
-    "handles %s on a manual chat selection (configured primary: %s, source: %s)",
-    async (reason, hasPrimary, modelOverrideSource) => {
+    "handles %s on a manual chat selection (configured primary: %s, source: %s, status: %s)",
+    async (reason, hasPrimary, modelOverrideSource, status) => {
       const cfg = hasPrimary
         ? makeCfg()
         : makeCfg({
@@ -919,7 +920,7 @@ describe("runWithModelFallback", () => {
         hasSessionModelOverride: true,
         modelOverrideSource,
       });
-      const failure = new FailoverError(reason, { reason, ...selectedModel });
+      const failure = new FailoverError(reason, { reason, status, ...selectedModel });
       const run = recoverAfter(failure);
       const result = runWithModelFallback({
         cfg,
@@ -928,7 +929,7 @@ describe("runWithModelFallback", () => {
         fallbacksOverride: modelFallbackOverrideFromAvailability(modelFallbackAvailability),
         run,
       });
-      if (reason === "rate_limit") {
+      if (status === 429) {
         await expect(result).resolves.toMatchObject({ model: "claude-haiku-3-5", result: "ok" });
       } else {
         await expect(result).rejects.toMatchObject({ reason });

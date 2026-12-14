@@ -17,7 +17,9 @@ import {
 } from "./failover-error.js";
 import { shouldPreserveTransientCooldownProbeSlot } from "./failover-policy.js";
 import { MODEL_MEMORY_FAILURE_NOTICE } from "./failover/assistant-request-failure-copy.js";
+import { classifyFailoverReasonFromCode } from "./failover/classification-rules.js";
 import { isLikelyContextOverflowError } from "./failover/classify.js";
+import { extractFailoverHttpStatus } from "./failover/retry-evidence.js";
 import type { FailoverReason } from "./failover/signal.js";
 import {
   getFallbackCandidateSkipReason,
@@ -640,8 +642,16 @@ async function runWithModelFallbackInternal<T>(
     }
 
     const isKnownFailover = isFailoverError(normalized);
-    if (isKnownFailover) {
-      enableRateLimitFallback(normalized.reason);
+    if (onRateLimit && isKnownFailover && normalized.reason === "rate_limit") {
+      const evidence = describeFailoverError(err);
+      if (
+        evidence.status === 429 ||
+        extractFailoverHttpStatus(evidence.rawError ?? evidence.message) === 429 ||
+        classifyFailoverReasonFromCode(evidence.code) === "rate_limit" ||
+        evidence.rateLimitResetAt !== undefined
+      ) {
+        enableRateLimitFallback("rate_limit");
+      }
     }
     if (!isKnownFailover && !hasRemainingCandidate) {
       throw err;
