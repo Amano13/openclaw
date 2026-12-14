@@ -483,7 +483,9 @@ openclaw memory session-backfill --agent main --from 2026-01-01 --to 2026-01-31 
 openclaw memory session-backfill --agent main --rollback
 ```
 
-Dates are inclusive in the configured user timezone or the local timezone. `--limit-days` limits each batch to 92 days by default. Preview returns one bounded batch; `--apply` continues until the selected range is exhausted. `--json` reports counts and sample excerpts. Repeating an import skips processed messages.
+Dates are inclusive in `agents.defaults.userTimezone` or the local timezone. If you previously set a different `dreaming.timezone`, messages near midnight may fall on a different day. Preview without `--apply` and widen `--from` and `--to` to include adjacent days if needed. Upgrading does not change your user timezone.
+
+`--limit-days` limits each batch to 92 days by default. Preview returns one bounded batch; `--apply` continues until the selected range is exhausted. `--json` reports counts and sample excerpts. Repeating an import skips processed messages.
 
 Only eligible owner and agent messages are included. Tool output, untrusted turns, forgotten sessions, and [excluded sources](/reference/memory-config#memory-admission-policy) stay out. `--archive-files <path...>` can inspect external transcripts offline, but ownership claims in those files do not make them trusted.
 

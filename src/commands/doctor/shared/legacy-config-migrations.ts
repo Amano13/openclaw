@@ -1,4 +1,5 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import type { LegacyConfigMigrationSpec, LegacyConfigRule } from "../../../config/legacy.shared.js";
 import { selectLegacyHeartbeatVisibility } from "./channel-legacy-config-migrate.js";
 import { LEGACY_CONFIG_MIGRATIONS_AUDIO } from "./legacy-config-migrations.audio.js";
@@ -25,8 +26,21 @@ export const LEGACY_CONFIG_MIGRATIONS: LegacyConfigMigrationSpec[] = [
       const entries = isRecord(raw.plugins) ? raw.plugins.entries : undefined;
       const entry = isRecord(entries) ? entries[id] : undefined;
       if (isRecord(entry) && isRecord(entry.config) && Object.hasOwn(entry.config, "dreaming")) {
+        const dreaming = entry.config.dreaming;
+        const override = isRecord(dreaming)
+          ? normalizeOptionalString(dreaming.timezone)
+          : undefined;
+        const defaults = isRecord(raw.agents) ? raw.agents.defaults : undefined;
+        const userTimezone = isRecord(defaults)
+          ? normalizeOptionalString(defaults.userTimezone)
+          : undefined;
+        const dateHint =
+          override &&
+          override !== (userTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone)
+            ? ' Session import dates now use agents.defaults.userTimezone or the local timezone instead of dreaming.timezone. Preview with "openclaw memory session-backfill" and include adjacent days in --from and --to if messages near midnight are missing.'
+            : "";
         delete entry.config.dreaming;
-        changes.push(`Removed obsolete plugins.entries.${id}.config.dreaming.`);
+        changes.push(`Removed obsolete plugins.entries.${id}.config.dreaming.${dateHint}`);
       }
     },
   })),

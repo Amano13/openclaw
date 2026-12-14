@@ -28,3 +28,28 @@ it("retires only bundled Dreaming settings once", () => {
   expect(findLegacyConfigIssues(raw)).toEqual([]);
   expect(migrate()).toEqual([]);
 });
+
+it.each(["UTC", "America/Los_Angeles"])(
+  "explains changed session import dates only when retiring a differing override (%s)",
+  (timezone) => {
+    const defaults = { userTimezone: "UTC" };
+    const raw = {
+      agents: { defaults },
+      plugins: { entries: { "memory-core": { config: { dreaming: { timezone } } } } },
+    };
+    const changes: string[] = [];
+    for (const migration of LEGACY_CONFIG_MIGRATIONS) {
+      migration.apply(raw, changes);
+      migration.apply(raw, changes);
+    }
+    expect(defaults.userTimezone).toBe("UTC");
+    expect(changes).toHaveLength(1);
+    if (timezone === "UTC") {
+      expect(changes[0]).not.toContain("session-backfill");
+    } else {
+      expect(changes[0]).toContain("agents.defaults.userTimezone");
+      expect(changes[0]).toContain("openclaw memory session-backfill");
+      expect(changes[0]).toContain("adjacent days");
+    }
+  },
+);
