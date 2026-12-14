@@ -400,6 +400,24 @@ describe("memory forget", () => {
     },
   );
 
+  it("attaches a standalone marker only to its immediately preceding session citation", () => {
+    const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
+    const keep = "- [main/sessions/main/other#L2] Keep this.\n";
+    const target = "- [main/sessions/main/target#L1] Remove this.\n";
+    const block = "<div>Keep this note.</div>\n";
+    const scrub = (content: string) =>
+      scrubMemoryContent({
+        content,
+        sessionIds: new Set(["target"]),
+        agentId: "main",
+        entryKeys: new Set(),
+        corpusSnippets: new Set(),
+      }).content;
+    expect(scrub(keep + target + marker + "\n" + block)).toBe(keep + block);
+    expect(scrub(keep + marker + "\n" + block)).toBe(keep + block);
+    expect(scrub(target + block + marker + "\n")).toBe(target + block);
+  });
+
   it("forgets continuations after a first-line marker without consuming neighboring Markdown", () => {
     const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
     const sibling = " - [main/sessions/main/other#L2] Keep this.\n";

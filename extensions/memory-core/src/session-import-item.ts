@@ -25,9 +25,12 @@ export function indexSessionImportItems(content: string, lines: readonly string[
     let end = start + 1;
     if (citation) {
       const limit = ends.get(start) ?? end;
-      for (let i = end; i < limit; i++) {
+      for (let i = end; i <= limit && i < lines.length; i++) {
         const line = lines[i]!;
         const next = IMPORT_MARKER.exec(line);
+        if (i === limit && (!next || i !== end || line.slice(0, next.index).trim())) {
+          break;
+        }
         if (next) {
           const source = citation[2]!.split("/").at(-1)!;
           if (
