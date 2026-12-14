@@ -28,7 +28,11 @@ import {
   buildPromptImageFailureNotice,
 } from "../embedded-agent-runner/run/images.js";
 import { prepareAgentExecScratch } from "../exec-scratch.js";
-import { findCliTimeoutError, recordModelFallbackStop } from "../failover-error.js";
+import {
+  describeFailoverError,
+  findCliTimeoutError,
+  recordModelFallbackStop,
+} from "../failover-error.js";
 import { resolveFastModeForElapsed } from "../fast-mode.js";
 import { applyPluginTextReplacements } from "../plugin-text-transforms.js";
 import { prepareCliBundleMcpCaptureAttempt } from "./bundle-mcp.js";
@@ -697,6 +701,15 @@ export async function executePreparedCliRun(
           toolSummary,
           ...(acceptedSessionSpawns ? { acceptedSessionSpawns } : {}),
         });
+      }
+      if (
+        toolSummary.calls > 0 &&
+        params.modelFallbackAvailability?.kind === "rate_limit_only" &&
+        describeFailoverError(runError).reason === "rate_limit"
+      ) {
+        const quotaError = toErrorObject(runError, "CLI failed.");
+        recordModelFallbackStop(quotaError);
+        runError = quotaError;
       }
       const timeoutError = findCliTimeoutError(runError);
       if (timeoutError && toolSummary.calls > 0) {

@@ -93,6 +93,8 @@ it.each([
   ["Rate limited, please retry in 10 seconds", "rate_limit"],
   ["Failed to load rate limit for this model configuration.", null],
   ["Rate limit, invalid configuration", null],
+  ["Rate limit; invalid configuration", null],
+  ['Invalid request: user text contained "API Error: 429".', null],
   ["Failed to load rate limiting configuration.", null],
   ["Failed to load tokens per minute configuration.", null],
   ["Rate limit: invalid configuration", null],

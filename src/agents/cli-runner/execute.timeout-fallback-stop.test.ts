@@ -3,6 +3,7 @@ import { createDeferred } from "../../../test/helpers/promise.js";
 import { BLOCKED_TOOL_CALL_ABORT_FLOOR_MS as WORK_GRACE_MS } from "../../logging/diagnostic-run-activity.js";
 import { buildPreparedCliRunContext } from "../cli-runner.test-helpers.js";
 import { hasModelFallbackStop } from "../failover-error.js";
+import { runWithModelFallback } from "../model-fallback-runner.js";
 import { waitUntilAborted } from "./execute-plugin.test-support.js";
 import { executePreparedCliRun } from "./execute.js";
 import {
@@ -20,6 +21,60 @@ const TOOL = {
   },
 };
 const execute = wrapPreparedCliRunWithTestAdmission(executePreparedCliRun);
+
+it.each([false, true])(
+  "does not hand off manual quota after native tool activity: %s",
+  async (startsTool) => {
+    vi.useRealTimers();
+    const availability = { kind: "rate_limit_only" as const, models: ["anthropic/backup"] };
+    const context = buildPreparedCliRunContext({
+      provider: "claude-cli",
+      model: "picked",
+      config: { plugins: { enabled: false } },
+      workspaceDir: process.cwd(),
+      timeoutMs: RUN_TIMEOUT_MS,
+      backend: { command: process.execPath, sessionMode: "none", systemPromptFileArg: undefined },
+    });
+    context.params.modelFallbackAvailability = availability;
+    context.backendResolved.bundleMcp = false;
+    context.executionTarget = {
+      kind: "plugin",
+      async *execute() {
+        if (startsTool) {
+          yield TOOL;
+          yield {
+            type: "user",
+            message: {
+              role: "user",
+              content: [{ type: "tool_result", tool_use_id: "tool", content: "Completed." }],
+            },
+          };
+        }
+        yield { type: "result", is_error: true, errors: ["429 Too Many Requests"] };
+      },
+    };
+    const attempted: string[] = [];
+    const result = runWithModelFallback({
+      cfg: undefined,
+      provider: "claude-cli",
+      model: "picked",
+      manifestPlugins: [],
+      skipAuthProfileRuntime: true,
+      modelFallbackAvailability: availability,
+      run: async (_provider, model) => {
+        attempted.push(model);
+        return model === "backup" ? { text: "Backup answer" } : execute(context);
+      },
+    });
+    if (startsTool) {
+      await expect(result).rejects.toMatchObject({ reason: "rate_limit" });
+      expect(attempted).toEqual(["picked"]);
+    } else {
+      await expect(result).resolves.toMatchObject({ model: "backup" });
+      expect(attempted).toEqual(["picked", "backup"]);
+    }
+  },
+);
 
 beforeEach(() => {
   vi.useFakeTimers({

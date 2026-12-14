@@ -31,12 +31,7 @@ import { transformCliResultText } from "../cli-output-results.js";
 import { createCliJsonlStreamingParser } from "../cli-output-stream.js";
 import { formatCliOutputError, parseCliOutput } from "../cli-output.js";
 import { EMBEDDED_RUN_LANE_TIMEOUT_GRACE_MS } from "../embedded-agent-runner/run/lane-runtime.js";
-import {
-  coerceToFailoverError,
-  describeFailoverError,
-  FailoverError,
-  resolveFailoverStatus,
-} from "../failover-error.js";
+import { FailoverError, resolveFailoverStatus } from "../failover-error.js";
 import { CLI_PARTIAL_OUTPUT_REJECTED_ERROR_CODE } from "../failover/error.js";
 import { applyPluginTextReplacements } from "../plugin-text-transforms.js";
 import { createCliContextPublisher } from "./context-usage.js";
@@ -132,6 +127,20 @@ export async function executeCliProcess(params: {
     if (!output.errorText) {
       return undefined;
     }
+    const terminalFailure = output.terminalFailure?.reason;
+    if (!terminalFailure) {
+      return createCliExitFailoverError({
+        context: failoverContext,
+        output,
+        candidates: [
+          Buffer.concat(stderrCapture.chunks, stderrCapture.bytes).toString("utf8"),
+          stderrDiagnostic,
+        ],
+        retryEmptyFailure: false,
+        resumeCheckpointId,
+        classifyErrorCode: outputErrorContext.classifyErrorCode,
+      });
+    }
     const resumeAtError = resolveCliResumeAtError(
       output.errorText,
       { resumeCheckpointId },
@@ -144,31 +153,12 @@ export async function executeCliProcess(params: {
       runId: outputErrorContext.runId,
       sessionId: outputErrorContext.sessionId,
     });
-    const terminalFailure = output.terminalFailure?.reason;
-    const classified = terminalFailure
-      ? null
-      : coerceToFailoverError(
-          output.errorRecord
-            ? { ...output.errorRecord, message: output.errorText }
-            : output.errorText,
-          failoverContext,
-        );
-    const reason = terminalFailure
-      ? terminalFailure === "synthetic_no_response"
-        ? "format"
-        : "unknown"
-      : (classified?.reason ?? "unknown");
-    const code = terminalFailure
-      ? `cli_${terminalFailure}`
-      : reason === "context_overflow"
-        ? "cli_context_overflow"
-        : outputErrorContext.classifyErrorCode?.(output.errorText);
+    const reason = terminalFailure === "synthetic_no_response" ? "format" : "unknown";
     return new FailoverError(message, {
       ...failoverContext,
       status: resolveFailoverStatus(reason),
-      ...(classified ? describeFailoverError(classified) : undefined),
       reason,
-      code: code ?? classified?.code,
+      code: `cli_${terminalFailure}`,
       rawError: output.errorText,
     });
   };
@@ -714,7 +704,10 @@ export async function executeCliProcess(params: {
     throw createCliExitFailoverError({
       context: failoverContext,
       classifyErrorCode: context.backendResolved.classifyErrorCode,
-      candidates: [stderr, readStdout(), stderrDiagnostic, stdoutDiagnostic],
+      output: parsedStructuredOutput?.errorText ? parsedStructuredOutput : undefined,
+      candidates: parsedStructuredOutput?.errorText
+        ? [stderr, stderrDiagnostic]
+        : [stderr, readStdout(), stderrDiagnostic, stdoutDiagnostic],
       retryEmptyFailure,
       resumeAtArg: retryEmptyFailure ? resumeAtArg : undefined,
       resumeCheckpointId,

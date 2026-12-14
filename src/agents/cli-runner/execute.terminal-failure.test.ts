@@ -33,9 +33,39 @@ it.each([
     limited: true,
   },
   {
+    mode: "mixed zero" as const,
+    errorText: "429 Too Many Requests",
+    exitCode: 0,
+    limited: true,
+  },
+  {
+    mode: "mixed zero JSON" as const,
+    errorText: "429 Too Many Requests",
+    diagnostic: JSON.stringify({ status: 429, message: "429 Too Many Requests" }),
+    exitCode: 0,
+    limited: true,
+  },
+  {
     mode: "structured output" as const,
     errorText: "Request failed",
     status: 429,
+    limited: true,
+  },
+  {
+    mode: "nested output" as const,
+    errorText: "429 Too Many Requests",
+    limited: true,
+  },
+  {
+    mode: "structured exit" as const,
+    errorText: "Rate limit reached. Please try again in 2s.",
+    status: 429,
+    resetAfterMs: 2_000,
+    limited: true,
+  },
+  {
+    mode: "structured output" as const,
+    errorText: 'API Error: 429 {"error":{"message":"Request failed"}}',
     limited: true,
   },
 ])(
@@ -52,8 +82,13 @@ it.each([
     supervisorSpawnMock.mockResolvedValueOnce(
       createManagedRun({
         ...createSuccessfulProcessExit(),
-        exitCode: mode === "structured output" ? 0 : 1,
-        stderr: mode === "structured output" ? "" : errorText,
+        exitCode:
+          ("exitCode" in reset ? reset.exitCode : undefined) ??
+          (mode === "structured output" ? 0 : 1),
+        stderr:
+          mode === "structured output" || mode === "structured exit"
+            ? ""
+            : (("diagnostic" in reset ? reset.diagnostic : undefined) ?? errorText),
         stdout:
           mode === "exit"
             ? ""
@@ -61,7 +96,9 @@ it.each([
                 type: "result",
                 is_error: true,
                 ...("status" in reset ? { status: reset.status } : {}),
-                errors: [mode === "mixed output" ? "Request failed" : errorText],
+                ...(mode === "nested output"
+                  ? { error: { message: "Request failed" } }
+                  : { errors: [mode.startsWith("mixed") ? "Request failed" : errorText] }),
               }) + "\n",
       }),
     );

@@ -150,12 +150,12 @@ const BILLING_ERROR_HARD_402_RE =
   /["']?(?:status|code)["']?\s*[:=]\s*402\b|\bhttp\s*402\b|\berror(?:\s+code)?\s*[:=]?\s*402\b|^\s*402\s+payment/i;
 
 const RATE_LIMIT_429_RE =
-  /^\s*429\b|\b(?:https?|status(?:[ _-]?code)?|response(?:[ _-]?code)?|http(?:[ _-]?status)?)\b[\s:=#"'(]{0,6}429\b|["'](?:status|code)["']\s*:\s*429\b|\b429\b[\s:)\].,-]*(?:rate[_ -]?limit(?:ed|ing)?|too many requests|resource has been exhausted|quota(?:\s+(?:exceeded|exhausted|depleted|reached))?)\b/i;
+  /^\s*(?:(?:API\s+)?Error:\s*)?429\b|\b(?:https?|status(?:[ _-]?code)?|response(?:[ _-]?code)?|http(?:[ _-]?status)?)\b[\s:=#"'(]{0,6}429\b|["'](?:status|code)["']\s*:\s*429\b|\b429\b[\s:)\].,-]*(?:rate[_ -]?limit(?:ed|ing)?|too many requests|resource has been exhausted|quota(?:\s+(?:exceeded|exhausted|depleted|reached))?)\b/i;
 const ERROR_PATTERNS = {
   rateLimit: [
     /\brate_limit(?:ed|_error|_exceeded|_reached)\b/i,
     /\b(?:(?:rate[_ ]|usage )limits?|(?:tpm|tokens per (?:minute|day))(?: limits?)?)\b(?: \((?:rpm|tpm|rpd|tpd)\))?(?: (?:for|on) [^\r\n.!?;:]{1,120}?)?(?::|\s)\s*(?:of \d+(?:[.,]\d+)* (?:requests?|tokens?)(?: per (?:second|minute|hour|day))? )?(?:(?:(?:has|have|had) been|is|are|was|were) )?(?:exceeded|reached|exhausted)\b/i,
-    /(?:^|:\s*)(?:rate[_ ]limit(?:ed|ing| error)?|usage limit|tpm|tokens per (?:minute|day))(?:[.!](?:\s|$)|\s*$)/i,
+    /(?:^|:\s*)(?:rate[_ ]limit(?:ed|ing| error)?|usage limit|tpm|tokens per (?:minute|day))(?:[.!](?:\s|$)|[;,]\s*(?:please\s+)?(?:try again|retry|resets? (?:at|in))\b|\s*$)/i,
     /(?:^|:\s*)rate[_ ]limited(?:,| (?:by|for|until)\b)/i,
     /\b(?:(?:being|been|still|currently) rate[_ ]limited|(?:am|is|are|was|were)(?: currently)? rate[_ ]limit(?:ed|ing))\b/i,
     /\b(?:exceed(?:ed|s)?|reach(?:ed|es)?|hit)\b[^.!?\r\n]*\b(?:(?:rate[_ ]|usage )limits?|tpm|tokens per (?:minute|day))\b/i,

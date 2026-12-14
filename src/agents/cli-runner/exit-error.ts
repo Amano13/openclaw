@@ -2,6 +2,7 @@ import { isAbortError } from "../../infra/abort-signal.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import type { ResolvedCliBackend } from "../cli-backends.js";
 import type { CliOutput } from "../cli-output-contracts.js";
+import { collectRawCliErrorText } from "../cli-output-records.js";
 import { extractCliError } from "../cli-output.js";
 import {
   coerceToFailoverError,
@@ -20,6 +21,7 @@ type CliResumeAttempt = {
 type CliExitFailoverErrorParams = {
   context: Pick<FailoverError, "provider" | "model" | "sessionId" | "lane">;
   candidates: readonly string[];
+  output?: Pick<CliOutput, "errorText" | "errorRecord">;
   retryEmptyFailure: boolean;
   resumeAtArg?: string;
   resumeCheckpointId?: string;
@@ -123,7 +125,12 @@ export function resolveCliResumeAtError(
 export function createCliExitFailoverError(params: CliExitFailoverErrorParams): FailoverError {
   const candidates = params.candidates.map((candidate) => candidate.trim()).filter(Boolean);
   const decoded = candidates.map((raw) => ({ raw, error: extractCliError(raw) }));
-  const structured = decoded.find((candidate) => candidate.error)?.error;
+  const structured = params.output?.errorText
+    ? {
+        message: params.output.errorText,
+        record: params.output.errorRecord ?? { message: params.output.errorText },
+      }
+    : decoded.find((candidate) => candidate.error)?.error;
   const structuredError = structured?.message ?? null;
   const resumeAtError = resolveCliResumeAtError(
     structuredError || candidates[0] || "CLI failed.",
@@ -133,18 +140,41 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
   if (resumeAtError) {
     return resumeAtError;
   }
-  const genericSummary = structuredError !== null && /^request failed[.!]?$/i.test(structuredError);
-  const structuredEvidence = structured
-    ? coerceToFailoverError({ ...structured.record, message: undefined }, params.context)
+  const rawStructuredError = structured
+    ? collectRawCliErrorText(structured.record) || structured.message
     : null;
-  const diagnostics = decoded
-    .filter((candidate) => !candidate.error)
-    .map((candidate) => candidate.raw);
+  const genericSummary =
+    rawStructuredError !== null && /^request failed[.!]?$/i.test(rawStructuredError.trim());
+  const classifyStructured = (error: NonNullable<ReturnType<typeof extractCliError>>) =>
+    coerceToFailoverError(
+      { ...error.record, message: collectRawCliErrorText(error.record) || error.message },
+      params.context,
+    );
+  const structuredFailure = structured ? classifyStructured(structured) : null;
+  const evidence = structured ? describeFailoverError(structured.record) : undefined;
+  const metadataFailure =
+    evidence && (evidence.status !== undefined || evidence.code || evidence.errorType)
+      ? coerceToFailoverError(
+          {
+            status: evidence.status,
+            code: evidence.code,
+            errorType: evidence.errorType,
+            provider: evidence.provider,
+          },
+          params.context,
+        )
+      : null;
+  const diagnostics = decoded.filter((candidate) => params.output?.errorText || !candidate.error);
   const classified =
-    structuredEvidence ??
-    (genericSummary ? [...diagnostics, structuredError] : [structuredError, ...diagnostics])
-      .flatMap((candidate) => (candidate ? [coerceToFailoverError(candidate, params.context)] : []))
-      .find((error) => error !== null);
+    (!genericSummary || metadataFailure ? structuredFailure : null) ??
+    diagnostics
+      .map((candidate) =>
+        candidate.error
+          ? classifyStructured(candidate.error)
+          : coerceToFailoverError(candidate.raw, params.context),
+      )
+      .find((error) => error !== null) ??
+    structuredFailure;
   const message = structuredError || classified?.message || candidates[0] || "CLI failed.";
   const reason = classified?.reason ?? "unknown";
   const code =
@@ -158,5 +188,6 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
     ...params.context,
     reason,
     code: code ?? classified?.code,
+    rawError: classified?.rawError ?? rawStructuredError ?? undefined,
   });
 }

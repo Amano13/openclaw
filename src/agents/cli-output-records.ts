@@ -195,7 +195,7 @@ function unwrapNestedCliResultText(raw: string): string {
   return text;
 }
 
-export function collectExplicitCliErrorText(parsed: Record<string, unknown>): string {
+export function collectRawCliErrorText(parsed: Record<string, unknown>): string {
   const subtype = typeof parsed.subtype === "string" ? parsed.subtype.trim() : "";
   const isResultError =
     parsed.is_error === true ||
@@ -207,13 +207,13 @@ export function collectExplicitCliErrorText(parsed: Record<string, unknown>): st
       collectCliText(parsed.message) ||
       collectCliText(parsed.content);
     if (text) {
-      return unwrapCliErrorText(text);
+      return text;
     }
   }
 
   const nested = readNestedErrorMessage(parsed);
   if (nested) {
-    return unwrapCliErrorText(nested);
+    return nested;
   }
   if (isResultError) {
     return subtype ? `Claude CLI result subtype ${subtype}.` : "CLI result was marked as an error.";
@@ -222,7 +222,7 @@ export function collectExplicitCliErrorText(parsed: Record<string, unknown>): st
   if (parsed.type === "assistant") {
     const text = collectCliText(parsed.message);
     if (/^\s*API Error:/i.test(text)) {
-      return unwrapCliErrorText(text);
+      return text;
     }
   }
 
@@ -232,10 +232,14 @@ export function collectExplicitCliErrorText(parsed: Record<string, unknown>): st
       collectCliText(parsed.content) ||
       collectCliText(parsed.result) ||
       collectCliText(parsed);
-    return unwrapCliErrorText(text);
+    return text;
   }
 
   return "";
+}
+
+export function collectExplicitCliErrorText(parsed: Record<string, unknown>): string {
+  return unwrapCliErrorText(collectRawCliErrorText(parsed));
 }
 
 const CLI_TERMINAL_REASON_MAX_CHARS = 64;
