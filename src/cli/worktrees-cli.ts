@@ -284,10 +284,17 @@ export function registerWorktreesCli(program: Command): void {
           },
           async (service, guard) => {
             if (opts.ifLossless) {
+              if (!ownerCleanup) {
+                const removed = await service.removeIfLossless(id, guard);
+                const cleanup = (await service.listRegistryRecords()).find(
+                  (record) => record.id === id,
+                )?.runEndCleanup;
+                return { removed, cleanup };
+              }
               let cleanup: ManagedWorktreeRunEndCleanup | undefined;
               const removed = await service.removeIfLossless(id, {
                 ...guard,
-                ...(ownerCleanup ? { ownerCleanup } : {}),
+                ownerCleanup,
                 onCleanup: (outcome) => {
                   cleanup = outcome;
                 },

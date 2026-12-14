@@ -144,14 +144,14 @@ export async function removeWorktreeIfLossless(
     }
     const remove = async (withOwnerMutation?: WorktreeCleanupMutation) => {
       preparedOwner = true;
-      const registryCurrent = policy
-        ? await prepareWorktreeRegistryGuard(captureWorktreeRunEndContext(env), {
-            predicates: [{ kind: "binding", record }],
-            assertCurrent,
-          })
-        : assertCurrent;
-      const assertRemovalCurrent = () => {
-        registryCurrent();
+      const captureRegistryCurrent = () =>
+        prepareWorktreeRegistryGuard(captureWorktreeRunEndContext(env), {
+          predicates: [{ kind: "binding", record }],
+          assertCurrent,
+        });
+      let registryCurrent = policy ? await captureRegistryCurrent() : assertCurrent;
+      const assertOwnerCurrent = () => {
+        assertCurrent();
         if (
           policy &&
           (!record.ownerId || policy.readOwnerState(record.ownerKind, record.ownerId) === "active")
@@ -162,14 +162,17 @@ export async function removeWorktreeIfLossless(
           );
         }
       };
-      const claimAuthority: WorktreeWorkerAuthority = {
+      const assertRemovalCurrent = () => {
+        registryCurrent();
+        assertOwnerCurrent();
+      };
+      const authorityForBinding = (): WorktreeWorkerAuthority => ({
         ...params.workerAuthority,
         assertCurrent: policy
           ? assertRemovalCurrent
           : (params.workerAuthority?.assertCurrent ?? assertRemovalCurrent),
         predicates: [...(params.workerAuthority?.predicates ?? []), { kind: "binding", record }],
-      };
-      const workerAuthority = policy ? claimAuthority : params.workerAuthority;
+      });
       // Check before waiting on the lifecycle, then again inside the atomic claim.
       assertRemovalCurrent();
       const claim = () =>
@@ -177,11 +180,17 @@ export async function removeWorktreeIfLossless(
           worktreeId: id,
           token: claimToken,
           assertCurrent: assertRemovalCurrent,
-          workerAuthority: claimAuthority,
+          workerAuthority: authorityForBinding(),
         });
       await (withOwnerMutation ? withOwnerMutation(claim) : claim());
       claimed = true;
-      record = await params.prepareRecord(record, assertRemovalCurrent);
+      const prepared = await params.prepareRecord(record, assertOwnerCurrent);
+      if (prepared !== record) {
+        record = prepared;
+        if (policy) {
+          registryCurrent = await captureRegistryCurrent();
+        }
+      }
       const inspectedHead = await requireManagedWorktreeHead(record, {
         signal: params.signal,
         beforeRun: assertRemovalCurrent,
@@ -212,7 +221,7 @@ export async function removeWorktreeIfLossless(
         claimToken,
         inspectedHead,
         commitGuard: assertRemovalCurrent,
-        workerAuthority,
+        workerAuthority: policy ? authorityForBinding() : params.workerAuthority,
         withOwnerMutation,
         requireIgnoredCustody: Boolean(policy),
         requireLossless: true,
@@ -225,7 +234,7 @@ export async function removeWorktreeIfLossless(
         claimed = false;
         if (result.cleanup) {
           params.onCleanup?.(result.cleanup);
-        } else {
+        } else if (policy) {
           await recordOutcome("retained-busy", result.preserved?.reason ?? "cleanup not admitted");
         }
       }

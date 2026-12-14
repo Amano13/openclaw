@@ -260,6 +260,31 @@ it("removes an eligible sparse checkout with tracked directories absent", async 
   await expect(fs.stat(record.path)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it("removes a terminal worktree after repairing its registered repository fingerprint", async () => {
+  await updateRegistryWorktree(process.env, record.id, {
+    repositoryIdentity: { repoRoot: record.repoRoot, repoFingerprint: "old-fingerprint" },
+  });
+  await expect(remove()).resolves.toBe(true);
+  expect(registry()).toMatchObject({
+    repoFingerprint: record.repoFingerprint,
+    runEndCleanup: { outcome: "removed-lossless" },
+  });
+  await expect(fs.stat(record.path)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("retains an existing receipt when ordinary lossless removal cannot proceed", async () => {
+  const previous = { outcome: "retained-dirty", at: cutoff } as const;
+  await updateRegistryWorktree(process.env, record.id, { runEndCleanup: previous });
+  await deferWorktreeCleanup(process.env, {
+    observed: record,
+    reason: "nested-repository",
+    retry: { stage: "nested-repository", elapsedMs: 0, attempts: 1, retryAt: null },
+  });
+  await expect(service.removeIfLossless(record.id)).resolves.toBe(false);
+  expect(registry()?.runEndCleanup).toEqual(previous);
+  await noPendingRemoval();
+});
+
 it.each(["before", "after"])("excludes run leases in both directions: %s claim", async (when) => {
   if (when === "before") {
     const lease = await acquireWorktreeRunLease(record.id, { env: process.env });
@@ -431,19 +456,34 @@ it("settles an admitted deletion under the owner fence despite cancellation and 
   await noPendingRemoval();
 });
 
-it.each(process.platform === "linux" ? ["device", "subvolume"] : ["device"])(
+it.each(process.platform === "linux" ? ["device", "subvolume", "bind mount"] : ["device"])(
   "retains a tracked nested filesystem: %s",
   async (kind) => {
-    const directory = path.join(record.path, "nested");
+    const directory = path.join(record.path, "nested path");
     await fs.mkdir(directory);
     await fs.writeFile(path.join(directory, "keep.txt"), "nested data");
-    await git(record.path, "add", "nested/keep.txt");
+    await git(record.path, "add", "nested path/keep.txt");
     const inspect = () =>
       executeGitWorktreeOperation({
         type: "worktree.cleanup-inspection",
         input: { kind: "custody", checkoutPath: record.path, provisionedPaths: [] },
       });
     await expect(inspect()).resolves.toEqual({ retainedReason: undefined });
+    if (kind === "bind mount") {
+      const readFile = fs.readFile;
+      const mountInfo = (await readFile("/proc/self/mountinfo", "utf8")).trimEnd();
+      const mounted = directory.replaceAll(" ", "\\040");
+      vi.spyOn(fs, "readFile").mockImplementation((target, options) =>
+        target === "/proc/self/mountinfo"
+          ? Promise.resolve(
+              `${mountInfo}\n99999 1 0:42 /source ${mounted} rw - btrfs /dev/mock rw\n`,
+            )
+          : readFile(target, options),
+      );
+      await expect(inspect()).resolves.toEqual({ retainedReason: "ignored-files" });
+      expect(await fs.readFile(path.join(directory, "keep.txt"), "utf8")).toBe("nested data");
+      return;
+    }
     const statfs = await fs.statfs(record.path);
     const root = await fs.stat(record.path);
     Object.defineProperty(statfs, "type", { value: 0x9123683e });
