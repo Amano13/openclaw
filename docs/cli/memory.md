@@ -489,6 +489,8 @@ Only eligible owner and agent messages are included. Tool output, untrusted turn
 
 Imported excerpts are ordinary searchable Markdown under `memory/session-backfill/<agent-id>/YYYY-MM-DD.md`. They follow workspace memory access and indexing rules even when session search is off. If file watching is disabled, run `openclaw memory index --agent main` after importing or rolling back. Imports do not rewrite your daily notes, `MEMORY.md`, or original conversations.
 
+If an earlier version staged excerpts without publishing them to Markdown, preview and apply the import again. OpenClaw checks the original transcripts against current exclusions. You do not need to reset the import or remove existing notes.
+
 `--rollback` removes this agent's unchanged imported excerpts and rewinds their import cursors. It preserves edited excerpts, unrelated notes, and forgotten-session exclusions. It does not accept date ranges, archive files or `--apply`. Use [`memory forget`](#memory-forget) instead when a session must stay excluded.
 
 ## SecretRef gateway dependency

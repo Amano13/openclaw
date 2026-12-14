@@ -174,6 +174,7 @@ function readRewindEntries(workspaceDir: string) {
 }
 
 async function readBackfillHistory(workspaceDir: string, agentId: string) {
+  const staged = new Map<string, string>();
   const reservations = new Set<string>();
   const applied = new Set<string>();
   const written = new Set<string>();
@@ -188,6 +189,12 @@ async function readBackfillHistory(workspaceDir: string, agentId: string) {
       continue;
     }
     for (const item of value.candidates.filter(isSessionBackfillRewindCandidate)) {
+      if (value.agentId === undefined && value.applied) {
+        if (item.scope.startsWith(`${agentId}:`) && !isReleasedHash(item.hash)) {
+          staged.set(item.hash, item.scope);
+        }
+        continue;
+      }
       rewindFrom.set(
         item.stateKey,
         Math.min(rewindFrom.get(item.stateKey) ?? Infinity, item.contentIndex),
@@ -211,7 +218,12 @@ async function readBackfillHistory(workspaceDir: string, agentId: string) {
       }
     }
   }
+  for (const hash of applied) {
+    staged.delete(hash);
+  }
   return {
+    staged,
+    stagedScopes: new Set(staged.values()),
     applied,
     reservations,
     written,
@@ -244,7 +256,7 @@ export type SessionBackfillCandidate = SessionIngestionCandidate & {
   existingCorpusLine?: { day: string; output: string; line: number };
 };
 
-export function openSessionBackfillJournal(
+export async function openSessionBackfillJournal(
   workspaceDir: string,
   agentId: string,
   seenMessages: Record<string, string[]>,
@@ -260,12 +272,9 @@ export function openSessionBackfillJournal(
   const releasedSeen = new Map<string, Set<string>>();
   const oldSeen = (scope: string) =>
     getOrCreate(releasedSeen, scope, () => new Set(seenMessages[scope]?.filter(isReleasedHash)));
-  let history: ReturnType<typeof readBackfillHistory> | undefined;
+  const prior = await readBackfillHistory(workspaceDir, agentId);
 
-  async function matchesRelease(
-    candidate: SessionIngestionCandidate,
-    prior: Awaited<ReturnType<typeof readBackfillHistory>>,
-  ) {
+  async function matchesRelease(candidate: SessionIngestionCandidate) {
     const { timestampMs, hashes, sqliteScope } = candidate.released;
     if (timestampMs > 0) {
       const sources = new Set(
@@ -363,16 +372,16 @@ export function openSessionBackfillJournal(
     });
   };
   return {
+    stagedScopes: prior.stagedScopes,
     async inspect(
       candidate: SessionIngestionCandidate,
     ): Promise<"applied" | "copy" | "unresolved" | SessionBackfillCandidate["existingCorpusLine"]> {
-      const prior = await (history ??= readBackfillHistory(workspaceDir, agentId));
       if (prior.applied.has(candidate.hash)) {
         return (prior.rewindFrom.get(candidate.stateKey) ?? Infinity) <= candidate.contentIndex
           ? "applied"
           : "copy";
       }
-      if (candidate.alreadySeen) {
+      if (candidate.alreadySeen && !prior.staged.has(candidate.hash)) {
         return "applied";
       }
       let disputed = false;
@@ -389,7 +398,7 @@ export function openSessionBackfillJournal(
           disputed = true;
         }
       }
-      return disputed || (await matchesRelease(candidate, prior)) ? "unresolved" : undefined;
+      return disputed || (await matchesRelease(candidate)) ? "unresolved" : undefined;
     },
     recordCopies: (copies: SessionIngestionCandidate[]) =>
       write(
@@ -404,7 +413,6 @@ export function openSessionBackfillJournal(
       const filePath = await excerptPath(workspaceDir, agentId, day);
       const previous = await readMemoryContent(filePath, workspaceDir);
       const existing = new Set(previous.split(/\r?\n/u));
-      const prior = await (history ??= readBackfillHistory(workspaceDir, agentId));
       const additions: string[] = [];
       const outputs = new Map<string, string>();
       for (const item of selected) {

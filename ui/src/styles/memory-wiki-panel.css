@@ -193,7 +193,6 @@
     flex-wrap: wrap;
     margin-inline: var(--space-4);
   }
-
 }
 
 @media (prefers-reduced-motion: reduce) {

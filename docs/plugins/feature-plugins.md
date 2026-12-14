@@ -866,6 +866,9 @@ and `dispose()`. Memory views support the overview and Memories panel. A channel
 `ControlUiChannelSettingsView`. The channel must appear in the declaring manifest's `channels`.
 These placements do not register arbitrary Settings routes.
 
+Use `context.navigate("overview")` for the Memory overview. The deprecated
+`context.navigate("dreams")` argument redirects there for existing plugins.
+
 The host supplies the selected Settings agent, engine ID, availability, optional installed-engine display label, connection
 state, advertised Gateway methods, locale, shared Settings components, and bounded navigation. Authenticated
 operator RPC remains trusted native UI authority, bound to the mounted view's

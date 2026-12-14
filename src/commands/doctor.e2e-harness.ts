@@ -426,7 +426,8 @@ vi.mock("./doctor-browser.js", () => ({
   collectBrowserReadinessFindings: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock("./doctor-memory-recall.js", () => ({
+vi.mock("./doctor-memory-recall.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./doctor-memory-recall.js")>()),
   maybeRepairMemoryRecallHealth,
 }));
 

@@ -114,7 +114,7 @@ function compareSessionBackfillCandidates(
 }
 
 async function collectSessionBackfillCandidates(params: {
-  journal: ReturnType<typeof openSessionBackfillJournal>;
+  journal: Awaited<ReturnType<typeof openSessionBackfillJournal>>;
   sources: SessionIngestionSource[];
   files: Record<string, SessionIngestionFileState>;
   seenMessages: Record<string, string[]>;
@@ -141,7 +141,7 @@ async function collectSessionBackfillCandidates(params: {
     ) {
       const scan = await scanSessionIngestionSource({
         source,
-        previous: params.files[source.stateKey],
+        previous: params.journal.stagedScopes.has(source.scope) ? undefined : checkpoint,
         seenMessages: params.seenMessages,
         timezone: params.timezone,
         verifyContent: true,
@@ -281,7 +281,11 @@ async function executeSessionBackfillBatchCore(
     archiveFiles: params.archiveFiles ?? [],
     admissionPolicy: resolveAdmissionPolicy(params.pluginConfig),
   });
-  const journal = openSessionBackfillJournal(workspaceDir, params.agentId, state.seenMessages);
+  const journal = await openSessionBackfillJournal(
+    workspaceDir,
+    params.agentId,
+    state.seenMessages,
+  );
   const collected = await collectSessionBackfillCandidates({
     journal,
     sources,

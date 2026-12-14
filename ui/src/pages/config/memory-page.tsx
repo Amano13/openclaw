@@ -449,9 +449,9 @@ export function MemorySettingsPage(props: MemorySettingsPageProps) {
     await engineMutation.run(view, engineId, pending, retired);
   }
 
-  function navigateTab(tab: MemoryTab) {
+  function navigateTab(tab: MemoryTab | "dreams") {
     application.navigate("memory", {
-      pathname: pathForMemoryTab(tab, application.basePath),
+      pathname: pathForMemoryTab(tab === "dreams" ? "overview" : tab, application.basePath),
     });
   }
   onSettled(() => {
