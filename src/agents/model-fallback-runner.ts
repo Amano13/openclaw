@@ -656,7 +656,7 @@ async function runWithModelFallbackInternal<T>(
     if (onRateLimit && isKnownFailover && normalized.reason === "rate_limit") {
       const evidence = describeFailoverError(err);
       if (
-        evidence.status === 429 ||
+        (evidence.status === 429 && !normalized.statusInferred) ||
         extractFailoverHttpStatus(evidence.rawError ?? evidence.message) === 429 ||
         classifyFailoverReasonFromCode(evidence.code) === "rate_limit" ||
         evidence.rateLimitResetAt !== undefined

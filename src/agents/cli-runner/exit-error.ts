@@ -35,6 +35,7 @@ export function createCliFailoverError(
     reason,
     ...context,
     status: resolveFailoverStatus(reason),
+    statusInferred: true,
     ...options,
   });
 }

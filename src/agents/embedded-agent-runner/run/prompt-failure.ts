@@ -312,6 +312,8 @@ export async function handleEmbeddedPromptFailure(input: {
           provider: preparedRuntime.provider,
           model: preparedRuntime.modelId,
           status,
+          statusInferred: true,
+          cause: terminal.promptError,
         }),
       terminalOutcome.status === "error" && terminal.promptErrorSource === "prompt"
         ? normalizedAttempt.attempt.agentTerminal

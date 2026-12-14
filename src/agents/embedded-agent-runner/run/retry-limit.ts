@@ -20,6 +20,7 @@ export function handleRetryLimitExhaustion(params: {
       model: params.model,
       profileId: params.profileId,
       status: resolveFailoverStatus(params.decision.reason),
+      statusInferred: true,
     });
   }
   const text =

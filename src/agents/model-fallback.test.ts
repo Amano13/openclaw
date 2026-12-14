@@ -26,6 +26,7 @@ import {
 import { resolveAuthProfileEligibility } from "./auth-profiles/order.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { testing as cliBackendsTesting } from "./cli-backends.test-support.js";
+import { createCliExitFailoverError } from "./cli-runner/exit-error.js";
 import { createCliTimeoutError } from "./cli-runner/no-output-timeout-policy.js";
 import { classifyEmbeddedAgentRunResultForModelFallback } from "./embedded-agent-runner/result-fallback-classifier.js";
 import { abortable } from "./embedded-agent-runner/run/abortable.js";
@@ -957,6 +958,23 @@ describe("runWithModelFallback", () => {
       { model: "picked", reason: "rate_limit" },
       { model: "first", reason: "route_unavailable" },
     ]);
+  });
+
+  it("does not switch a manual pick on a 429 inferred from a local CLI exit", async () => {
+    const failure = createCliExitFailoverError({
+      context: { provider: "openai", model: "picked" },
+      candidates: ["Failed to load rate limit configuration"],
+      retryEmptyFailure: false,
+    });
+    const run = recoverAfter(failure);
+    await expect(
+      runWithModelFallback({
+        model: "picked",
+        run,
+        modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
+      }),
+    ).rejects.toMatchObject({ reason: "rate_limit", status: 429 });
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("does not prepare a dormant backup for a healthy manual selection", async () => {

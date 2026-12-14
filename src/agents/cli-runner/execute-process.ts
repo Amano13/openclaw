@@ -158,6 +158,7 @@ export async function executeCliProcess(params: {
       sessionId: outputErrorContext.sessionId,
       lane: outputErrorContext.lane,
       status: resolveFailoverStatus(reason),
+      statusInferred: true,
       code,
       rawError: output.errorText,
     });
