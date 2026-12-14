@@ -622,6 +622,7 @@ export function throwFallbackFailureSummary(params: {
   soonestCooldownExpiry?: number | null;
   rateLimitAccounts?: FailoverError["rateLimitAccounts"];
   attribution?: FailoverAttribution;
+  onDeferredSessionSuspension?: (params: SessionSuspensionParams) => void;
   cfg?: OpenClawConfig;
   agentId?: string;
   agentDir?: string;
@@ -633,7 +634,7 @@ export function throwFallbackFailureSummary(params: {
       : toErrorObject(error, "Non-Error thrown");
   }
   if (params.attribution?.sessionId) {
-    void suspendSession({
+    (params.onDeferredSessionSuspension ?? suspendSession)({
       cfg: params.cfg,
       agentId: params.agentId,
       agentDir: params.agentDir,

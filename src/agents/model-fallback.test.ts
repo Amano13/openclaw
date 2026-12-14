@@ -1080,21 +1080,13 @@ describe("runWithModelFallback", () => {
     expect(prepared).toEqual(["picked"]);
   });
 
-  it.each(["available", "missing", "billing"])(
+  it.each(["available", "missing"])(
     "settles a throttled manual pick (backup: %s)",
     async (backup) => {
       using suspend = vi.spyOn(sessionSuspension, "suspendSession").mockResolvedValue(undefined);
       const agentDir = installAuthStore(
         apiKeyStore(["openai", "anthropic"], {
           "openai:default": cooldown(Date.now() + 5 * 60_000, "picked"),
-          ...(backup === "billing"
-            ? {
-                "anthropic:default": {
-                  disabledReason: "billing" as const,
-                  disabledUntil: Date.now() + 5 * 60_000,
-                },
-              }
-            : {}),
         }),
       );
       const onFallbackStep = vi.fn();

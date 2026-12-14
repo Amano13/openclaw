@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import { vi, describe, expect, it } from "vitest";
 import { buildKnownAgentRunFailureReplyPayload } from "../auto-reply/reply/agent-runner-failure-reply.js";
 import {
+  loadExactSessionEntryFromStoreReadOnly,
+  upsertSessionEntryCore,
+} from "../config/sessions/session-accessor.js";
+import {
   connectUserModelAccount,
   updateUserModelAuthProfile,
 } from "../state/user-model-accounts.js";
@@ -14,6 +18,10 @@ import { AgentHarnessPreflightError } from "./harness/errors.js";
 import { isFallbackSummaryError, type ModelFallbackRunFn } from "./model-fallback-attempt.js";
 import { prepareCooldownProbeAttempt } from "./model-fallback-cooldown.js";
 import { runWithModelFallback } from "./model-fallback-runner.js";
+import {
+  modelFallbackOverrideFromAvailability,
+  resolveModelFallbackAvailability,
+} from "./model-selection-config.js";
 import * as sessionSuspension from "./session-suspension.js";
 import { createModelFallbackConfig } from "./test-helpers/model-fallback-config-fixture.js";
 
@@ -39,6 +47,170 @@ function prepareRateLimitedProbe(provider: string, model: string, agentDir: stri
     onTerminalSessionSuspension: () => {},
   });
 }
+
+it.each([
+  ["manual", "quota_exhausted", "openai/picked", []],
+  ["default", "circuit_open", "anthropic/backup", []],
+  ["billing-cold", "manual", "openai/picked", ["openai/picked"]],
+  ["billing-held", "circuit_open", "openai/picked", []],
+  ["no-backup", "circuit_open", "openai/picked", []],
+  ["backup-only", "circuit_open", "google/last", ["openai/picked", "anthropic/backup"]],
+  ["success", undefined, undefined, ["anthropic/backup"]],
+  ["abort", undefined, undefined, ["anthropic/backup"]],
+] as const)(
+  "persists final suspension for %s without changing the selection",
+  async (mode, reason, failedModel, dispatched) => {
+    await withOpenClawTestState({ label: `suspension-${mode}` }, async (state) => {
+      const manual = mode !== "default";
+      const billing = mode === "billing-cold" || mode === "billing-held";
+      const until = Date.now() + 15 * 60_000;
+      const storePath = state.statePath("sessions.json");
+      const cfg = {
+        ...createModelFallbackConfig(
+          manual ? "openai/ordinary" : "openai/picked",
+          mode === "no-backup"
+            ? ["openai/picked"]
+            : mode === "backup-only"
+              ? ["anthropic/backup", "google/last"]
+              : ["anthropic/backup"],
+        ),
+        session: { store: storePath },
+        plugins: { enabled: false },
+      };
+      const scope = { agentId: "main", storePath, sessionKey: `agent:main:suspension-${mode}` };
+      const sessionId = `suspension-${mode}`;
+      const selected = manual
+        ? {
+            providerOverride: "openai",
+            modelOverride: "picked",
+            modelOverrideSource: "user" as const,
+          }
+        : {};
+      await upsertSessionEntryCore(scope, { sessionId, updatedAt: Date.now(), ...selected });
+      await state.writeAuthProfiles({
+        version: 1,
+        profiles: {
+          "openai:default": { type: "api_key", provider: "openai", key: "fixture-a-key" },
+          "anthropic:default": { type: "api_key", provider: "anthropic", key: "fixture-b-key" },
+          "google:default": { type: "api_key", provider: "google", key: "fixture-c-key" },
+        },
+        usageStats: {
+          "google:default": { disabledUntil: until, disabledReason: "billing" },
+          "openai:default":
+            mode === "backup-only"
+              ? {}
+              : billing
+                ? { disabledUntil: until, disabledReason: "billing" }
+                : { cooldownUntil: until, cooldownReason: "rate_limit", cooldownModel: "picked" },
+          "anthropic:default":
+            mode === "success" || mode === "abort"
+              ? {}
+              : mode === "backup-only"
+                ? { cooldownUntil: until, cooldownReason: "rate_limit", cooldownModel: "backup" }
+                : { disabledUntil: until, disabledReason: "billing" },
+        },
+      });
+      const agentDir = state.agentDir();
+      let releaseProbe: (() => void) | undefined;
+      if (mode === "billing-held" || mode === "no-backup") {
+        const prepared = await prepareCooldownProbeAttempt({
+          candidate: {
+            provider: "openai",
+            model: "picked",
+            routeOrigin: "requested",
+            routeResolution: "raw",
+          },
+          isPrimary: true,
+          requestedModel: true,
+          hasFallbackCandidates: false,
+          hasRemainingCandidate: false,
+          isAgentHarnessPreflightFailure: false,
+          authRuntime,
+          authStore: ensureAuthProfileStore(agentDir),
+          candidateAuthProfileIds: ["openai:default"],
+          transientProbeAlreadyUsed: false,
+          agentDir,
+          pushSkippedAttempt: () => {},
+          observeCandidateDecision: async () => {},
+          onTerminalSessionSuspension: () => {},
+        });
+        releaseProbe = prepared.runOptions?.releaseUnstartedProbe;
+        expect(releaseProbe).toBeTypeOf("function");
+      }
+      const availability = resolveModelFallbackAvailability({
+        cfg,
+        agentId: "main",
+        sessionKey: scope.sessionKey,
+        selectedModel: { provider: "openai", model: "picked" },
+        hasSessionModelOverride: manual,
+        modelOverrideSource: manual ? "user" : undefined,
+      });
+      const controller = new AbortController();
+      const run = vi.fn(async (provider: string, model: string) => {
+        if (mode === "success") {
+          return "backup answer";
+        }
+        if (mode === "abort") {
+          controller.abort();
+          throw controller.signal.reason;
+        }
+        if (mode === "billing-cold" || (mode === "backup-only" && provider === "anthropic")) {
+          sessionSuspension.captureSessionSuspension()({
+            cfg,
+            agentId: "main",
+            sessionId,
+            reason: mode === "billing-cold" ? "manual" : "quota_exhausted",
+            failedProvider: provider,
+            failedModel: model,
+          });
+        }
+        throw Object.assign(new Error(billing ? "Insufficient credits" : "Rate limit reached"), {
+          status: billing ? 402 : 429,
+        });
+      });
+      try {
+        const result = runWithModelFallback({
+          cfg,
+          agentId: "main",
+          agentDir,
+          sessionId,
+          sessionKey: scope.sessionKey,
+          provider: "openai",
+          model: "picked",
+          manifestPlugins: [],
+          modelFallbackAvailability: availability,
+          fallbacksOverride: modelFallbackOverrideFromAvailability(availability),
+          abortSignal: controller.signal,
+          run,
+        });
+        if (mode === "success") {
+          await expect(result).resolves.toMatchObject({ result: "backup answer", model: "backup" });
+        } else {
+          await expect(result).rejects.toThrow();
+        }
+      } finally {
+        await sessionSuspension.suspendSession({
+          cfg: undefined,
+          sessionId: "queue-barrier",
+          reason: "manual",
+          failedProvider: "openai",
+          failedModel: "barrier",
+        });
+        releaseProbe?.();
+      }
+      const entry = loadExactSessionEntryFromStoreReadOnly(scope)?.entry;
+      expect(entry).toMatchObject({ sessionId });
+      expect([entry?.providerOverride, entry?.modelOverride, entry?.modelOverrideSource]).toEqual(
+        manual ? ["openai", "picked", "user"] : [undefined, undefined, undefined],
+      );
+      const final = entry?.quotaSuspension;
+      expect(final && [final.reason, `${final.failedProvider}/${final.failedModel}`]).toEqual(
+        reason ? [reason, failedModel] : undefined,
+      );
+      expect(run.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual(dispatched);
+    });
+  },
+);
 
 describe("personal account fallback cooldown summaries", () => {
   it.each([
