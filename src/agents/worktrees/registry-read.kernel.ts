@@ -124,7 +124,6 @@ export function rowToRecord(row: WorktreeRecordRow): ManagedWorktreeRecord {
   return record;
 }
 
-/** Checkout/owner mutations invalidate deferrals; recording the failed outcome must not. */
 export function worktreeGcRevision(record: ManagedWorktreeRecord): string {
   return JSON.stringify([
     record.path,
@@ -211,7 +210,6 @@ function listLiveRegistryWorktreeIdsInDatabase(db: EngineConnection): string[] {
 }
 
 function listExistingLiveWorktreePathsInDatabase(db: EngineConnection): string[] {
-  // Backups run before Doctor: older stores can lack worktrees or newer record columns.
   if (!tableExists(db, "worktrees")) {
     return [];
   }

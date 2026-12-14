@@ -88,7 +88,6 @@ export type RemoveWorktreeParams = Pick<CreateManagedWorktreeParams, "signal" | 
   reason: string;
   allowSnapshotLoss?: boolean;
   retryPreserved?: boolean;
-  /** Explicit owner-fenced detached retirement; never combined with force or clean-only removal. */
   exactState?: ExactStateRetirement;
   requireLossless?: boolean;
   /** Conditional owner cleanup also refuses files outside ordinary snapshot custody. */
@@ -98,6 +97,7 @@ export type RemoveWorktreeParams = Pick<CreateManagedWorktreeParams, "signal" | 
   rollbackGuard?: () => void;
   runEndCleanup?: ManagedWorktreeRunEndCleanup;
   withOwnerMutation?: WorktreeCleanupMutation;
+  onRemovalRecorded?: () => void;
 };
 
 export async function removeManagedWorktreeWithAllocation(
@@ -140,7 +140,7 @@ export async function removeManagedWorktreeWithAllocation(
         env: context.env,
         assertCurrent: params.commitGuard,
         workerAuthority: params.workerAuthority,
-        retireRuntime: true,
+        retireRuntime: "archive",
       },
       (accepted) =>
         removeSettledManagedWorktree(
@@ -159,7 +159,7 @@ export async function removeManagedWorktreeWithAllocation(
           },
           context,
           timing,
-          accepted?.prepareArchive,
+          accepted?.archiveSnapshot,
         ),
     );
   } catch (error) {
@@ -207,7 +207,7 @@ async function removeSettledManagedWorktree(
     snapshotRetentionMs: number;
   },
   timing: ReturnType<typeof startGitOperationTiming>,
-  prepareArchive?: () => Promise<(snapshot: string) => Promise<void>>,
+  archiveSnapshot?: (snapshot: string) => Promise<void>,
 ): Promise<RemoveManagedWorktreeResult> {
   const { env, getConfig, snapshotRetentionMs } = context;
   let params = input;
@@ -222,8 +222,6 @@ async function removeSettledManagedWorktree(
   );
   const assertRecordCurrent = accept(record);
   params.commitGuard?.();
-  // Admission already excludes run leases and competing removers. Retain its
-  // exact claim through snapshot, deletion, and terminal publication.
   const claimToken = params.claimToken;
   const assertClaim = createWorktreeRemovalClaimsGuard(env, [record.id], claimToken);
   const allocationGuard = params.commitGuard;
@@ -297,7 +295,6 @@ async function removeSettledManagedWorktree(
         killProcessTree: true,
       });
     }
-    const archive = await prepareArchive?.();
     timing?.markRemovalStage("snapshot");
     const retirementName = params.exactState ? `.openclaw-retiring-${randomUUID()}` : undefined;
     let snapshotRef: string | undefined;
@@ -378,8 +375,16 @@ async function removeSettledManagedWorktree(
             ["rev-parse", "--verify", `${snapshotRef}^{commit}`],
             gitOptions,
           );
+    const branchRef = `refs/heads/${record.branch}`;
     const deletionOptions =
-      snapshot && snapshotRef && !params.exactState
+      snapshot &&
+      snapshotRef &&
+      !params.exactState &&
+      (await git.require(
+        record.repoRoot,
+        ["for-each-ref", `--merged=${snapshot}`, "--format=%(refname)", branchRef],
+        gitOptions,
+      )) === branchRef
         ? await prepareSnapshotBranchDeletion(record, snapshotRef, snapshot, gitOptions)
         : undefined;
     if (
@@ -399,7 +404,6 @@ async function removeSettledManagedWorktree(
     params.signal?.throwIfAborted();
     params.commitGuard?.();
     if (params.requireLossless && snapshot) {
-      // The snapshot sees hidden index edits that status alone can miss.
       const changed = await git.require(
         record.repoRoot,
         ["diff-tree", "--no-commit-id", "--name-only", "-r", head, snapshot],
@@ -424,7 +428,7 @@ async function removeSettledManagedWorktree(
       }
     }
     if (snapshot) {
-      await archive?.(snapshot);
+      await archiveSnapshot?.(snapshot);
     }
     // Pin the completed capture before deletion. Failed or interrupted deletion
     // must never replace it with a snapshot of a partially removed checkout.
@@ -460,7 +464,6 @@ async function removeSettledManagedWorktree(
           removalToken: claimToken,
           workerAuthority,
         });
-      // A failed housekeeping command must not make a deleted checkout appear live.
       const publish = () =>
         update({
           removedAt,
@@ -471,6 +474,7 @@ async function removeSettledManagedWorktree(
         ? withOwnerMutation(publish, { settle: true })
         : publish());
       exactFinalized = true;
+      params.onRemovalRecorded?.();
       try {
         if (deletionOptions) {
           await finalizeGit(record.repoRoot, ["branch", "-d", "--", record.branch], {
@@ -478,7 +482,6 @@ async function removeSettledManagedWorktree(
             ...options,
           });
         }
-        // Only prune the recorded checkout's empty parent, never a replacement allocation root.
         options.beforeRun();
         await fs.rmdir(path.dirname(record.path)).catch(() => undefined);
         await finalizeGit(
@@ -514,7 +517,6 @@ async function removeSettledManagedWorktree(
             if (hasSqliteWorkerOutcomeUnknown(outcomeError)) {
               throw outcomeError;
             }
-            // Preserve the housekeeping failure if its outcome cannot be recorded.
           }
         }
         throw error;
