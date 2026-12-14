@@ -1,5 +1,6 @@
 import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 import { escapeRegExp } from "openclaw/plugin-sdk/text-utility-runtime";
+import { readSessionImportItem } from "./session-import-item.js";
 
 export function referencesSession(
   value: string,
@@ -23,58 +24,6 @@ export function referencesSession(
 
 export const PROMOTION_MARKER = /^\s*<!--\s*openclaw-memory-promotion:([^\n]*?)\s*-->\s*$/u;
 const LINEAGE_MARKER = /^\s*<!--\s*openclaw-memory-lineage:[^\n]*?-->\s*$/u;
-
-const IMPORT_MARKER = /(?:^|\s)<!-- openclaw:session-import:([^:\s]+):([^:\s]+):[\w-]{43} -->\s*$/u;
-
-const IMPORT_START = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
-
-function markdownIndent(prefix: string) {
-  let column = 0;
-  for (const character of prefix) {
-    column += character === "\t" ? 4 - (column % 4) : 1;
-  }
-  return column;
-}
-
-function importedItem(lines: string[], start: number) {
-  let end = start;
-  const first = lines[start] ?? "";
-  let marker = IMPORT_MARKER.exec(first);
-  const citation = !marker && IMPORT_START.exec(first);
-  if (citation) {
-    const contentColumn = markdownIndent(citation[1]!);
-    let paragraphBreak = false;
-    while (end + 1 < lines.length) {
-      const next = lines[end + 1] ?? "";
-      const nextIndent = next.search(/\S/u);
-      if (nextIndent < 0) {
-        paragraphBreak = true;
-        end++;
-        continue;
-      }
-      if (
-        markdownIndent(next.slice(0, nextIndent)) < contentColumn &&
-        (paragraphBreak || /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next))
-      ) {
-        break;
-      }
-      paragraphBreak = false;
-      end++;
-      marker = IMPORT_MARKER.exec(next);
-      if (marker) {
-        const source = citation[3]!.split("/").at(-1)!;
-        if (
-          marker[1] !== citation[2] ||
-          (marker[2] !== source && marker[2] !== parseUsageCountedSessionIdFromFileName(source))
-        ) {
-          return undefined;
-        }
-        break;
-      }
-    }
-  }
-  return marker ? { agentId: marker[1], sessionId: marker[2]!, end } : undefined;
-}
 
 export function scrubMemoryContent(params: {
   content: string;
@@ -103,15 +52,15 @@ export function scrubMemoryContent(params: {
       index = start - 1;
       continue;
     }
-    const imported = importedItem(lines, index);
+    const imported = readSessionImportItem(lines, index);
     if (imported) {
       if (imported.agentId === params.agentId && params.sessionIds.has(imported.sessionId)) {
-        const count = imported.end - index + 1;
+        const count = imported.after - index;
         lines.splice(index, count);
         removedLines += count;
         index--;
       } else {
-        index = imported.end;
+        index = imported.after - 1;
       }
       continue;
     }

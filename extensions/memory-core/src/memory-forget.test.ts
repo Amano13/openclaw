@@ -386,6 +386,19 @@ describe("memory forget", () => {
     expect(await h.readEntries(DREAMING_MEMORY_BACKUP_NAMESPACE)).toEqual([backup(retainedMemory)]);
   });
 
+  it("forgets continuations after a first-line marker without consuming neighboring Markdown", () => {
+    const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
+    const sibling = " - [main/sessions/main/other#L2] Keep this.\n";
+    const result = scrubMemoryContent({
+      content: `- [main/sessions/main/target#L1] Original ${marker}\nLazy continuation.\n\n  - [main/sessions/main/other#L3] Nested detail.\n${sibling}`,
+      sessionIds: new Set(["target"]),
+      agentId: "main",
+      entryKeys: new Set(),
+      corpusSnippets: new Set(),
+    });
+    expect(result.content).toBe(sibling);
+  });
+
   it("stops a wrapped import before another top-level paragraph or list item", () => {
     const citation = "- [main/sessions/main/other#L1] Preserve my note.";
     for (const boundary of ["\n\nUnrelated note.\n", "\n- Neighbor.\n"]) {

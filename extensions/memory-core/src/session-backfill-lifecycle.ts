@@ -18,6 +18,7 @@ import {
   listWorkspaceDirectory,
   readWorkspaceText,
 } from "./memory-workspace-files.js";
+import { readSessionImportItem } from "./session-import-item.js";
 import {
   renderSessionCorpusLine,
   releasedSessionMessageHash,
@@ -399,7 +400,7 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
           workspaceDir,
           filePath,
           previous,
-          additions.join("\n") + "\n" + previous,
+          additions.join("\n\n") + "\n\n" + previous,
         );
       }
       await write(candidates, true);
@@ -470,23 +471,19 @@ export async function rewindSessionBackfillIngestionState(params: {
   for (const day of new Set([...outputs].map((output) => output.slice(0, 10)))) {
     const filePath = await excerptPath(params.workspaceDir, params.agentId, day);
     const previous = await readMemoryContent(filePath, params.workspaceDir);
-    const next = previous
-      .split("\n")
-      .filter((line, index, lines) => {
-        if (!outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0))) {
-          return true;
-        }
-        let nextLine = index + 1;
-        while (nextLine < lines.length && !lines[nextLine]?.trim()) {
-          nextLine++;
-        }
-        if (/^(?: {2}| ?\t)/u.test(lines[nextLine] ?? "")) {
-          return true;
-        }
+    const lines = previous.split("\n");
+    const retained: string[] = [];
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index]!;
+      const item = readSessionImportItem(lines, index);
+      if (item && outputs.delete(corpusOutput(day, line.replace(/\r$/, ""), 0)) && !item.edited) {
         removed++;
-        return false;
-      })
-      .join("\n");
+        index = item.after - 1;
+      } else {
+        retained.push(line);
+      }
+    }
+    const next = retained.join("\n");
     if (previous !== next) {
       await commitExcerpts(params.workspaceDir, filePath, previous, next);
     }
