@@ -2041,6 +2041,13 @@ process.exit(Number(process.env.TEST_EXIT ?? 0));
     }
   });
 
+  it("retains Docker survivor fixtures for the failed-job rerun window", () => {
+    const job = readCiWorkflow().jobs["docker-survivor-fixtures"];
+    expect(requiredWorkflowStep(job.steps, "Upload survivor fixture").with).toMatchObject({
+      "retention-days": 30,
+    });
+  });
+
   it("runs the Docker seed tier with the published updater and a checked main/PR smoke package", () => {
     const source = readFileSync(".github/workflows/ci.yml", "utf8");
     const jobs = readCiWorkflow().jobs;

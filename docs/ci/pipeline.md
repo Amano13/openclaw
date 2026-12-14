@@ -672,8 +672,10 @@ Pull requests that select `release-update-survivor` build the current and
 synthetic successor packages in parallel. The previous-reader row builds only
 when the pinned fork point is needed for downgrade proof. The Docker job
 consumes the same-run packages and still runs the upgrade and rollback checks;
-it does not rebuild a missing fixture. Each fixture uses one full declaration
-build. Other Docker seed routes retain their existing package preparation.
+it does not rebuild a missing fixture. CI retains these tarballs for 30 days so
+failed-job reruns can reuse packages from successful fixture jobs. Each fixture
+uses one full declaration build. Other Docker seed routes retain their existing
+package preparation.
 
 The scheduler retains one 16-class Blacksmith runner on eligible main pushes.
 Full Release Validation children also use that class when no release runner group

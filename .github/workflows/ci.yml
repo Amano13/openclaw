@@ -7182,7 +7182,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           overwrite: true
-          retention-days: 3
+          retention-days: 30
 
   pr-failure-report:
     permissions:
