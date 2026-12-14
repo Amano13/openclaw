@@ -36,7 +36,6 @@ export function createCliFailoverError(
     reason,
     ...context,
     status: resolveFailoverStatus(reason),
-    statusInferred: true,
     ...options,
   });
 }
@@ -145,7 +144,6 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
         ? "cli_unknown_empty_failure"
         : params.classifyErrorCode?.(message);
   return new FailoverError(message, {
-    statusInferred: classified ? classified.statusInferred : true,
     ...(classified ? describeFailoverError(classified) : undefined),
     ...params.context,
     reason,

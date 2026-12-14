@@ -17,11 +17,7 @@ import {
 } from "./failover-error.js";
 import { shouldPreserveTransientCooldownProbeSlot } from "./failover-policy.js";
 import { MODEL_MEMORY_FAILURE_NOTICE } from "./failover/assistant-request-failure-copy.js";
-import {
-  failoverReasonFromClassification,
-  inferSignalStatus,
-} from "./failover/classification-rules.js";
-import { classifyFailoverSignal, isLikelyContextOverflowError } from "./failover/classify.js";
+import { isLikelyContextOverflowError } from "./failover/classify.js";
 import type { FailoverReason } from "./failover/signal.js";
 import {
   getFallbackCandidateSkipReason,
@@ -310,26 +306,15 @@ async function runWithModelFallbackInternal<T>(
       await observeFailedCandidate({ attempts, ...candObs(), error, nextCandidate: next });
       await params.onError?.({ ...candidateRef, error, ...attemptContext() });
     };
-    let candidateHarnessAuth;
-    try {
-      candidateHarnessAuth = await resolveModelFallbackCandidateHarnessAuthPrecheck({
-        cfg: params.cfg,
-        agentId: params.agentId,
-        sessionKey: params.sessionKey,
-        resolveAgentHarnessRuntimeOverride: params.resolveAgentHarnessRuntimeOverride,
-        prepareAgentHarnessRuntime: params.prepareAgentHarnessRuntime,
-        skipAuthProfileRuntime: params.skipAuthProfileRuntime,
-        ...candidate,
-      });
-    } catch (error) {
-      if (!rateLimitOnly || isPrimary || !isMissingAgentHarnessError(error)) {
-        throw error;
-      }
-      const detail = { error: error.message, reason: "route_unavailable" } as const;
-      pushSkippedAttempt(detail.reason, detail);
-      await observeCandidateDecision("skip_candidate", detail);
-      continue;
-    }
+    const candidateHarnessAuth = await resolveModelFallbackCandidateHarnessAuthPrecheck({
+      cfg: params.cfg,
+      agentId: params.agentId,
+      sessionKey: params.sessionKey,
+      resolveAgentHarnessRuntimeOverride: params.resolveAgentHarnessRuntimeOverride,
+      prepareAgentHarnessRuntime: params.prepareAgentHarnessRuntime,
+      skipAuthProfileRuntime: params.skipAuthProfileRuntime,
+      ...candidate,
+    });
 
     let candidateAuthProfileIds: string[] | undefined;
     let quotaRequiresAuthPreparation = false;
@@ -663,27 +648,8 @@ async function runWithModelFallbackInternal<T>(
     }
 
     const isKnownFailover = isFailoverError(normalized);
-    if (onRateLimit && isKnownFailover && normalized.reason === "rate_limit") {
-      const evidence = describeFailoverError(err);
-      const message = evidence.rawError ?? evidence.message;
-      const status = inferSignalStatus({
-        status: normalized.statusInferred ? undefined : evidence.status,
-        message,
-      });
-      if (
-        failoverReasonFromClassification(
-          classifyFailoverSignal({
-            provider: evidence.provider ?? candidate.provider,
-            status,
-            message: status !== undefined && status >= 400 && status < 600 ? message : undefined,
-            code: evidence.code,
-            errorType: evidence.errorType,
-          }),
-        ) === "rate_limit" ||
-        evidence.rateLimitResetAt !== undefined
-      ) {
-        enableRateLimitFallback("rate_limit");
-      }
+    if (isKnownFailover) {
+      enableRateLimitFallback(normalized.reason);
     }
     if (!isKnownFailover && !hasRemainingCandidate) {
       throw err;

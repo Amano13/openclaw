@@ -931,7 +931,7 @@ describe("runWithModelFallback", () => {
         fallbacksOverride: modelFallbackOverrideFromAvailability(modelFallbackAvailability),
         run,
       });
-      if (status === 429) {
+      if (reason === "rate_limit") {
         await expect(result).resolves.toMatchObject({ model: "claude-haiku-3-5", result: "ok" });
       } else {
         await expect(result).rejects.toMatchObject({ reason });
@@ -940,25 +940,20 @@ describe("runWithModelFallback", () => {
     },
   );
 
-  it("tries the next backup when a manual rate-limit backup has no registered harness", async () => {
-    const run = recoverAfter(
-      new FailoverError("429 Too Many Requests", { reason: "rate_limit", status: 429 }),
-    );
+  it.each([
+    new Error("too many requests"),
+    new Error("rate limit"),
+    new Error("provider request failed", { cause: new Error("Rate limit exceeded") }),
+    Object.assign(new Error("provider request failed"), { detail: "Rate limit exceeded" }),
+  ])("uses canonical rate-limit evidence for a manual selection: %j", async (failure) => {
+    const run = recoverAfter(failure);
     const result = await runWithModelFallback({
       model: "picked",
-      modelFallbackAvailability: {
-        kind: "rate_limit_only",
-        models: ["missing/first", "anthropic/second"],
-      },
-      resolveAgentHarnessRuntimeOverride: (provider) =>
-        provider === "missing" ? "fixture-missing-harness" : undefined,
+      modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
       run,
     });
-    expect(result.model).toBe("second");
-    expect(result.attempts).toMatchObject([
-      { model: "picked", reason: "rate_limit" },
-      { model: "first", reason: "route_unavailable" },
-    ]);
+    expect(result).toMatchObject({ model: "backup", result: "ok" });
+    expect(result.attempts).toMatchObject([{ model: "picked", reason: "rate_limit" }]);
   });
 
   it.each([
@@ -981,7 +976,7 @@ describe("runWithModelFallback", () => {
       providerLimited: true,
     },
   ])(
-    "uses real rather than inferred CLI 429 evidence ($label)",
+    "preserves normalized CLI provider failures without treating setup as quota ($label)",
     async ({ candidates, providerLimited }) => {
       const failure = createCliExitFailoverError({
         context: { provider: "openai", model: "picked" },
@@ -1001,7 +996,7 @@ describe("runWithModelFallback", () => {
       if (providerLimited) {
         await expect(result).resolves.toMatchObject({ model: "backup" });
       } else {
-        await expect(result).rejects.toMatchObject({ reason: "rate_limit", status: 429 });
+        await expect(result).rejects.toMatchObject({ reason: "unknown", status: undefined });
         expect(run).toHaveBeenCalledOnce();
         expect(onFallbackStep).toHaveBeenCalledWith(
           expect.objectContaining({ fallbackStepFinalOutcome: "chain_exhausted" }),
@@ -1023,7 +1018,7 @@ describe("runWithModelFallback", () => {
           modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
           run,
         }),
-      ).rejects.toMatchObject({ reason: "rate_limit", status });
+      ).rejects.toThrow("Failed to load rate limit configuration");
       expect(run).toHaveBeenCalledOnce();
     },
   );

@@ -86,6 +86,18 @@ it.each([
   expect(classifyReplyRequest(signal)?.code).not.toBe("provider_model_unavailable");
 });
 
+it.each([
+  ["rate limit", "rate_limit"],
+  ["rate_limit_error", "rate_limit"],
+  ["Rate limit reached. Please try again in 2s.", "rate_limit"],
+  ["too many requests", "rate_limit"],
+  ["Failed to load rate limit configuration", null],
+  ["Failed to load rate limit configuration. Please try again in 2s.", null],
+] satisfies [string, string | null][])(
+  "distinguishes quota from local setup: %s",
+  (message, reason) => expectClassification({ message }, reason),
+);
+
 it("ignores an embedded 429 substring outside a status context", () =>
   expectClassification({ message: "request id req-4291 failed" }, null));
 

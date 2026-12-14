@@ -161,7 +161,6 @@ export async function executeCliProcess(params: {
     return new FailoverError(message, {
       ...failoverContext,
       status: resolveFailoverStatus(reason),
-      statusInferred: classified ? classified.statusInferred : true,
       ...(classified ? describeFailoverError(classified) : undefined),
       reason,
       code: code ?? classified?.code,

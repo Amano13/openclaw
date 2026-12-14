@@ -59,7 +59,6 @@ export class FailoverError extends Error {
   readonly profileId?: string;
   readonly authMode?: string;
   readonly status?: number;
-  readonly statusInferred?: true;
   readonly code?: string;
   readonly errorType?: string;
   readonly rawError?: string;
@@ -91,7 +90,6 @@ export class FailoverError extends Error {
     this.profileId = params.profileId;
     this.authMode = params.authMode;
     this.status = params.status;
-    this.statusInferred = params.statusInferred;
     this.code = params.code;
     this.errorType = params.errorType;
     this.rawError = params.rawError;

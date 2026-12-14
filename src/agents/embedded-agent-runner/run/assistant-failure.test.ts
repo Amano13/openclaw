@@ -924,7 +924,7 @@ describe("assistant failure fallback guards", () => {
           expect.objectContaining({
             attempt: 1,
             total: 2,
-            error: expect.objectContaining({ reason: "rate_limit", statusInferred: true }),
+            error: expect.objectContaining({ reason: "rate_limit" }),
           }),
         );
       } finally {

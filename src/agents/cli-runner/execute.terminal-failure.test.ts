@@ -13,12 +13,21 @@ afterEach(() => {
   supervisorSpawnMock.mockReset();
 });
 
-it.each(["exit", "structured output"] as const)(
-  "activates a manual backup from CLI retry evidence on %s",
-  async (mode) => {
+it.each(
+  (["exit", "structured output"] as const).flatMap((mode) => [
+    { mode, errorText: "Rate limit reached. Please try again in 2s.", limited: true },
+    {
+      mode,
+      errorText: "Failed to load rate limit configuration. Please try again in 2s.",
+      limited: false,
+    },
+    { mode, errorText: "Failed to load rate limit configuration", limited: false },
+  ]),
+)(
+  "only activates a manual backup for a rate limit on $mode: $errorText",
+  async ({ mode, errorText, limited }) => {
     const now = 1_700_000_000_000;
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-    const errorText = "Rate limit reached. Please try again in 2s.";
     const context = buildPreparedCliRunContext({
       model: "picked",
       backend: { systemPromptFileArg: undefined },
@@ -38,7 +47,7 @@ it.each(["exit", "structured output"] as const)(
     let failure: unknown;
     const attempted: string[] = [];
     try {
-      const result = await runWithModelFallback({
+      const result = runWithModelFallback({
         cfg: undefined,
         provider: "claude-cli",
         model: "picked",
@@ -58,15 +67,27 @@ it.each(["exit", "structured output"] as const)(
           }
         },
       });
-      expect(result).toMatchObject({ model: "backup", result: { text: "Backup response" } });
-      expect(attempted).toEqual(["picked", "backup"]);
-      expect(failure).toMatchObject({
-        reason: "rate_limit",
-        status: 429,
-        statusInferred: true,
-        rawError: errorText,
-        rateLimitResetAt: now + 2_000,
-      });
+      if (limited) {
+        await expect(result).resolves.toMatchObject({
+          model: "backup",
+          result: { text: "Backup response" },
+        });
+        expect(attempted).toEqual(["picked", "backup"]);
+        expect(failure).toMatchObject({
+          reason: "rate_limit",
+          status: 429,
+          rawError: errorText,
+          rateLimitResetAt: now + 2_000,
+        });
+      } else {
+        await expect(result).rejects.toThrow(errorText);
+        expect(attempted).toEqual(["picked"]);
+        expect(failure).toMatchObject({
+          reason: "unknown",
+          status: undefined,
+          rateLimitResetAt: undefined,
+        });
+      }
     } finally {
       clock.mockRestore();
     }
