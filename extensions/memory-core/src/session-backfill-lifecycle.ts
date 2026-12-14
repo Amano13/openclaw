@@ -44,6 +44,7 @@ type SessionBackfillRewindBatch = {
   agentId?: string;
   candidates: SessionBackfillRewindCandidate[];
   applied?: true;
+  createdDay?: string;
 };
 
 type SessionBackfillBaseline = {
@@ -173,6 +174,7 @@ function readRewindEntries(workspaceDir: string) {
 }
 
 async function readBackfillHistory(workspaceDir: string, agentId: string) {
+  const createdDays = new Set<string>();
   const reservations = new Set<string>();
   const applied = new Set<string>();
   const written = new Set<string>();
@@ -185,6 +187,9 @@ async function readBackfillHistory(workspaceDir: string, agentId: string) {
       (value.agentId !== undefined && value.agentId !== agentId)
     ) {
       continue;
+    }
+    if (value.agentId === agentId && value.createdDay) {
+      createdDays.add(value.createdDay);
     }
     for (const item of value.candidates.filter(isSessionBackfillRewindCandidate)) {
       if (value.agentId === undefined && value.applied) {
@@ -214,6 +219,7 @@ async function readBackfillHistory(workspaceDir: string, agentId: string) {
     }
   }
   return {
+    createdDays,
     applied,
     reservations,
     written,
@@ -329,7 +335,11 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
     stateKey: item.stateKey,
     ...(output ? { output } : {}),
   });
-  const write = async (candidates: SessionBackfillRewindCandidate[], applied?: true) => {
+  const write = async (
+    candidates: SessionBackfillRewindCandidate[],
+    applied?: true,
+    createdDay?: string,
+  ) => {
     if (!candidates.length) {
       return;
     }
@@ -340,7 +350,13 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
       namespace: SESSION_BACKFILL_REWIND_NAMESPACE,
       workspaceDir,
       key,
-      value: { version: 1, agentId, candidates, ...(applied ? { applied } : {}) },
+      value: {
+        version: 1,
+        agentId,
+        candidates,
+        ...(applied ? { applied } : {}),
+        ...(createdDay ? { createdDay } : {}),
+      },
     });
   };
   return {
@@ -378,7 +394,8 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
       selected: SessionBackfillCandidate[],
       positions: SessionIngestionCandidate[],
     ) {
-      const filePath = await excerptPath(workspaceDir, agentId, day);
+      const { filePath, exists } = await excerptPath(workspaceDir, agentId, day);
+      const createdDay = !exists || prior.createdDays.has(day) ? day : undefined;
       const previous = await readMemoryContent(filePath, workspaceDir);
       const existing = new Set(previous.split(/\r?\n/u));
       const additions: string[] = [];
@@ -394,7 +411,7 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
         outputs.set(item.hash, output);
       }
       const candidates = positions.map((item) => location(item, outputs.get(item.hash)));
-      await write(candidates);
+      await write(candidates, undefined, createdDay);
       if (additions.length) {
         await commitExcerpts(
           workspaceDir,
@@ -403,7 +420,7 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
           additions.join("\n\n") + "\n\n" + previous,
         );
       }
-      await write(candidates, true);
+      await write(candidates, true, createdDay);
       return additions.length;
     },
   };
@@ -421,20 +438,20 @@ async function excerptPath(workspaceDir: string, agentId: string, day: string) {
       emptyIfMissing(null),
     );
     if (!stat) {
-      break;
+      return { filePath, exists: false };
     }
     if (stat.isSymbolicLink() || (component === filePath ? !stat.isFile() : !stat.isDirectory())) {
       throw new Error("Session import requires a regular workspace file.");
     }
   }
-  return filePath;
+  return { filePath, exists: true };
 }
 
 async function commitExcerpts(
   workspaceDir: string,
   filePath: string,
   previous: string,
-  next: string,
+  next: string | null,
 ) {
   captureMemoryMutationAuthority()?.();
   await commitMemoryContent({
@@ -442,7 +459,7 @@ async function commitExcerpts(
     filePath,
     expectedContent: previous,
     expectedHash: hashMemoryContent(previous),
-    content: next || null,
+    content: next,
     tempPrefix: "session-import",
     conflictMessage: "Session excerpts changed during import. Retry with the current file.",
   });
@@ -464,12 +481,17 @@ export async function rewindSessionBackfillIngestionState(params: {
   if (!candidates.length) {
     return 0;
   }
+  const createdDays = new Set(
+    batchEntries.flatMap(({ value }) =>
+      isSessionBackfillRewindBatch(value) && value.createdDay ? [value.createdDay] : [],
+    ),
+  );
   const outputs = new Set(
     candidates.flatMap((item) => (typeof item.output === "string" ? [item.output] : [])),
   );
   let removed = 0;
   for (const day of new Set([...outputs].map((output) => output.slice(0, 10)))) {
-    const filePath = await excerptPath(params.workspaceDir, params.agentId, day);
+    const { filePath } = await excerptPath(params.workspaceDir, params.agentId, day);
     const previous = await readMemoryContent(filePath, params.workspaceDir);
     const lines = previous.split("\n");
     const imports = indexSessionImportItems(previous, lines);
@@ -486,7 +508,12 @@ export async function rewindSessionBackfillIngestionState(params: {
     }
     const next = retained.join("\n");
     if (previous !== next) {
-      await commitExcerpts(params.workspaceDir, filePath, previous, next);
+      await commitExcerpts(
+        params.workspaceDir,
+        filePath,
+        previous,
+        !next && createdDays.has(day) ? null : next,
+      );
     }
   }
   const state = await readSessionIngestionState(params.workspaceDir);

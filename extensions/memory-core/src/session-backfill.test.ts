@@ -489,6 +489,28 @@ describe("runSessionBackfill", () => {
     ]);
   });
 
+  it("restores an existing empty file and removes only the file created by the import", async () => {
+    const workspaceDir = await createIsolatedWorkspace("empty-file-");
+    await seedCanonicalTranscript("empty-file", [
+      ownerMessage("I have a morning meeting.", "2026-02-01T10:00:00.000Z"),
+      ownerMessage("I have an evening meeting.", "2026-02-02T19:00:00.000Z"),
+    ]);
+    const dir = path.join(workspaceDir, "memory/session-backfill/main");
+    const existing = path.join(dir, "2026-02-01.md");
+    const created = path.join(dir, "2026-02-02.md");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(existing, "");
+    await fs.chmod(existing, 0o640);
+    const mode = (await fs.stat(existing)).mode;
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(2);
+    expect(
+      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+    ).toBe(2);
+    expect(await fs.readFile(existing, "utf8")).toBe("");
+    expect((await fs.stat(existing)).mode).toBe(mode);
+    await expect(fs.stat(created)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("rolls back only unchanged imported excerpts and rewinds only the importing agent", async () => {
     const workspaceDir = await createIsolatedWorkspace("manual-import-");
     await seedCanonicalTranscript("manual-import", [
