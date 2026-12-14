@@ -386,6 +386,21 @@ describe("memory forget", () => {
     expect(await h.readEntries(DREAMING_MEMORY_BACKUP_NAMESPACE)).toEqual([backup(retainedMemory)]);
   });
 
+  it("stops a wrapped import before another top-level paragraph or list item", () => {
+    const citation = "- [main/sessions/main/other#L1] Preserve my note.";
+    for (const boundary of ["\n\nUnrelated note.\n", "\n- Neighbor.\n"]) {
+      const prefix = citation + boundary;
+      const result = scrubMemoryContent({
+        content: `${prefix}  Excerpt <!-- openclaw:session-import:main:target:${"a".repeat(43)} -->\n`,
+        sessionIds: new Set(["target"]),
+        agentId: "main",
+        entryKeys: new Set(),
+        corpusSnippets: new Set(),
+      });
+      expect(result.content).toBe(prefix);
+    }
+  });
+
   it("forgets imported excerpts by exact session id, not a filename prefix", async () => {
     for (const sessionId of ["project", "project.jsonl"]) {
       await seedMemoryForgetSession(sessionId);
@@ -416,7 +431,7 @@ describe("memory forget", () => {
       file,
       adjacent +
         remaining
-          .replace("launch note for", "launch\n  note\n  1. for")
+          .replace("launch note for", "launch\n  note\n\n  1. for")
           .replace("-->\n", "-->  \n"),
     );
     await forget("project.jsonl");

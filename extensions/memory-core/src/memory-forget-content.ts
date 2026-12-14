@@ -32,15 +32,22 @@ function importedItem(lines: string[], start: number) {
   let marker = IMPORT_MARKER.exec(first);
   if (!marker && /^\s*[-*+]\s+\[[^\]\s]+\/sessions\/[^\]]+#L\d+\]/u.test(first)) {
     const indent = first.search(/\S/u);
+    let paragraphBreak = false;
     while (end + 1 < lines.length) {
       const next = lines[end + 1] ?? "";
       const nextIndent = next.search(/\S/u);
+      if (nextIndent < 0) {
+        paragraphBreak = true;
+        end++;
+        continue;
+      }
       if (
-        nextIndent < 0 ||
-        (nextIndent <= indent && /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next))
+        nextIndent <= indent &&
+        (paragraphBreak || /^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/u.test(next))
       ) {
         break;
       }
+      paragraphBreak = false;
       end++;
       marker = IMPORT_MARKER.exec(next);
       if (marker) {
