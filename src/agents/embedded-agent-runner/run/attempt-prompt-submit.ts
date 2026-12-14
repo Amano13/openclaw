@@ -1,4 +1,7 @@
-import { bindResponsesInputMessage } from "@openclaw/ai/internal/openai";
+import {
+  bindResponsesInputMessage,
+  responsesDictationRecording,
+} from "@openclaw/ai/internal/openai";
 import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import { captureSessionModelContextView } from "../../../config/sessions/session-model-context-view.js";
 import {
@@ -263,7 +266,14 @@ export async function submitEmbeddedAttemptPrompt(input: {
             throw new Error("Missing or ambiguous dictation input. Send again as text.");
           }
           const recorded = { ...source };
-          const matchesInput = bindResponsesInputMessage(recorded);
+          const streamOptions = { ...options };
+          responsesDictationRecording.set(streamOptions, {
+            take: recording.take,
+            matchesInput: bindResponsesInputMessage(recorded),
+            onCompleted: () => {
+              recording.take = undefined;
+            },
+          });
           return baseStreamFn(
             model,
             {
@@ -272,16 +282,7 @@ export async function submitEmbeddedAttemptPrompt(input: {
                 message === source ? recorded : message,
               ),
             },
-            {
-              ...options,
-              dictationAudio: {
-                take: recording.take,
-                matchesInput,
-                onCompleted: () => {
-                  recording.take = undefined;
-                },
-              },
-            },
+            streamOptions,
           );
         },
         { checkAfter: false },

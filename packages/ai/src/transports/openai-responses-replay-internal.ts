@@ -10,6 +10,7 @@ import { prepareModelRequestBody } from "./model-request-body.js";
 import {
   DEFAULT_AZURE_OPENAI_API_VERSION,
   isPreviousResponseRejection,
+  responsesDictationRecording,
   type OpenAIResponsesRequestParams,
   type ResponsesPromptObservation,
 } from "./openai-responses-contracts.js";
@@ -29,11 +30,8 @@ import { log } from "./openai-transport-shared.js";
 import { decodeSseFrames } from "./transport-stream-shared.js";
 import { redactIdentifier } from "./transport-utils.js";
 
-export function prepareResponsesBody(
-  model: Model,
-  options?: Pick<BaseOpenAIStreamOptions, "dictationAudio">,
-) {
-  const recording = options?.dictationAudio;
+export function prepareResponsesBody(model: Model, options?: object) {
+  const recording = responsesDictationRecording.get(options);
   if (!recording) {
     return prepareModelRequestBody(options);
   }

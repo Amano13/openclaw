@@ -534,10 +534,8 @@ export async function prepareModelsListResult({
         const choice: ModelChoice = {
           ...preparedEntry,
           ...(projectedAvailability === true &&
-          entry.provider === "clawrouter" &&
-          entry.id === "openai/gpt-6.3-astra" &&
-          (route?.api ?? entry.api) === "openai-responses" &&
-          entry.params?.dictationAudio === true
+          entry.params?.dictationAudio === true &&
+          (!route || (route.api === entry.api && route.baseUrl === entry.baseUrl))
             ? { dictationAudio: true as const }
             : {}),
           ...(supportsFastMode === undefined ? {} : { supportsFastMode }),

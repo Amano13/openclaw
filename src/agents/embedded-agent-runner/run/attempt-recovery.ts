@@ -481,6 +481,7 @@ export async function recoverEmbeddedRunAttempt(input: {
   if (
     stoppedOutputCode &&
     params.retryTransientErrors !== false &&
+    !params.dictationRecording?.take &&
     attempt.providerRetryMaxRetries !== 0 &&
     canContinueTranscript &&
     !promptError &&

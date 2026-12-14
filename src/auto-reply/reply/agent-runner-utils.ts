@@ -476,7 +476,7 @@ export async function buildEmbeddedRunExecutionParams(params: {
   return {
     ...embeddedContext,
     ...(params.run.dictationRecording?.take
-      ? { dictationRecording: params.run.dictationRecording, retryTransientErrors: false }
+      ? { dictationRecording: params.run.dictationRecording }
       : {}),
     providerReviewAcknowledgment: params.run.providerReviewAcknowledgment,
     permissionMode: params.run.permissionMode,

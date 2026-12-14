@@ -1,4 +1,5 @@
 import path from "node:path";
+import { responsesDictationRecording } from "@openclaw/ai/internal/openai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../../../test/helpers/promise.js";
 import {
@@ -87,7 +88,8 @@ it("retires recorded input after a successful text response before the next stee
   const requests: boolean[] = [];
   const dictationRecording: { take?: () => string } = { take: () => "YQ==" };
   activeSession.agent.streamFn = (_, context, options) => {
-    const recording = options?.dictationAudio;
+    expect(options ?? {}).not.toHaveProperty("dictationAudio");
+    const recording = responsesDictationRecording.get(options);
     requests.push(Boolean(recording));
     if (recording) {
       expect(context.messages.filter(recording.matchesInput).map((m) => m.timestamp)).toEqual([1]);

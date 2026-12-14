@@ -8,7 +8,10 @@ import {
   type ProviderStreamOptions,
 } from "../provider-types.js";
 import { modelRequestBodyState } from "../transports/model-request-body.js";
-import { responsesServiceTierObserver } from "../transports/openai-responses-contracts.js";
+import {
+  responsesDictationRecording,
+  responsesServiceTierObserver,
+} from "../transports/openai-responses-contracts.js";
 import { copyProviderAcceptanceObserver } from "../transports/transport-stream-shared.js";
 import type { Model, SimpleStreamOptions, ThinkingBudgets, ThinkingLevel } from "../types.js";
 
@@ -44,7 +47,6 @@ export function buildBaseOptions(
     sessionId: options?.sessionId,
     promptCacheKey: options?.promptCacheKey,
     headers: options?.headers,
-    ...(options?.dictationAudio ? { dictationAudio: options.dictationAudio } : {}),
     onPayload: options?.onPayload,
     onResponse: options?.onResponse,
     onProviderWait: options?.onProviderWait,
@@ -56,6 +58,7 @@ export function buildBaseOptions(
   };
   providerToolResultObserver.copy(options, baseOptions);
   reasoningTagTextPolicy.copy(options, baseOptions);
+  responsesDictationRecording.copy(options, baseOptions);
   responsesServiceTierObserver.copy(options, baseOptions);
   modelRequestBodyState(baseOptions, options);
   return copyProviderAcceptanceObserver(options, baseOptions);

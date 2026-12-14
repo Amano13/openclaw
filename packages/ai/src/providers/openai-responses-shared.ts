@@ -10,6 +10,7 @@ import {
 } from "../provider-options.js";
 import { isNativeOpenAIEndpoint } from "../transports/openai-completions-compat.js";
 import {
+  responsesDictationRecording,
   responsesServiceTierObserver,
   type OpenAIResponsesRequestParams,
 } from "../transports/openai-responses-contracts.js";
@@ -190,10 +191,7 @@ export async function runResponsesStreamLifecycle<TApi extends Api>(params: {
   model: Model<TApi>;
   output: AssistantMessage;
   context?: Pick<Context, "tools">;
-  options?: Pick<
-    StreamOptions,
-    "signal" | "timeoutMs" | "onPayload" | "onResponse" | "sessionId" | "dictationAudio"
-  > &
+  options?: Pick<StreamOptions, "signal" | "timeoutMs" | "onPayload" | "onResponse" | "sessionId"> &
     Pick<
       BaseOpenAIStreamOptions,
       "authProfileId" | "openclawCodeModeToolSurface" | "openclawCodeModeAllowedHostedToolTypes"
@@ -312,7 +310,7 @@ export async function runResponsesStreamLifecycle<TApi extends Api>(params: {
       }),
     });
     if (terminal) {
-      options?.dictationAudio?.onCompleted();
+      responsesDictationRecording.get(options)?.onCompleted();
     }
     finalizeTransportStream({ stream, output, signal: options?.signal });
   } catch (error) {

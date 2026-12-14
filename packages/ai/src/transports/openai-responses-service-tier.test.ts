@@ -2,6 +2,8 @@ import OpenAI from "openai";
 import type { ResponseError, ResponseErrorEvent } from "openai/resources/responses/responses.js";
 import { expect, it } from "vitest";
 import { makeProviderModel } from "../providers/provider-model.test-support.js";
+import { buildBaseOptions } from "../providers/simple-options.js";
+import { responsesDictationRecording } from "./openai-responses-contracts.js";
 import {
   requestBody,
   sseResponse as sse,
@@ -241,11 +243,12 @@ it("keeps the recording only for a definitively rejected ClawRouter tier", async
     },
   });
   const source = { role: "user" as const, content: "Hello", timestamp: 1 };
-  const dictationAudio = {
+  const options = {};
+  responsesDictationRecording.set(options, {
     matchesInput: bindResponsesInputMessage(source),
     take: () => "YQ==",
     onCompleted() {},
-  };
+  });
   const input = convertResponsesMessages(
     routed,
     {
@@ -265,10 +268,13 @@ it("keeps the recording only for a definitively rejected ClawRouter tier", async
   } satisfies Parameters<typeof createResponsesStreamWithRecovery>[0]["request"];
   for (const invalid of [input.slice(1), [...input, input[0]]]) {
     await expect(
-      prepareResponsesBody(routed, { dictationAudio })({ ...request, input: invalid }),
+      prepareResponsesBody(
+        routed,
+        buildBaseOptions(routed, { ...options }),
+      )({ ...request, input: invalid }),
     ).rejects.toThrow("cannot be replayed");
   }
-  const encodeBody = prepareResponsesBody(routed, { dictationAudio });
+  const encodeBody = prepareResponsesBody(routed, buildBaseOptions(routed, { ...options }));
   await createResponsesStreamWithRecovery({
     client,
     model: routed,
