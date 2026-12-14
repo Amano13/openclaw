@@ -88,6 +88,8 @@ it.each([
 
 it.each([
   ["rate limit", "rate_limit"],
+  ["Rate limit of 10 requests per second exceeded", "rate_limit"],
+  ["Failed to load rate limit of 10 requests per second configuration.", null],
   ["rate_limit_error", "rate_limit"],
   ["Rate limit reached. Please try again in 2s.", "rate_limit"],
   ["too many requests", "rate_limit"],

@@ -130,11 +130,6 @@ async function runWithModelFallbackInternal<T>(
     params.modelFallbackAvailability?.kind === "rate_limit_only"
       ? params.modelFallbackAvailability.models
       : undefined;
-  const recordSuspension = (suspension: SessionSuspensionParams) => {
-    deferredSuspension.pending = rateLimitOnly
-      ? (deferredSuspension.pending ?? suspension)
-      : suspension;
-  };
   const plannedCandidates = resolveModelCandidateChain({
     cfg: params.cfg,
     agentId: params.agentId,
@@ -257,6 +252,11 @@ async function runWithModelFallbackInternal<T>(
     deferredSuspension.pending?.reason === "quota_exhausted" &&
     deferredSuspension.pending.failedProvider === requestedCandidate?.provider &&
     deferredSuspension.pending.failedModel === requestedCandidate?.model;
+  const recordSuspension = (suspension: SessionSuspensionParams) => {
+    if (!retainsRequestedQuotaSuspension()) {
+      deferredSuspension.pending = suspension;
+    }
+  };
   const runAttribution = { runId: params.runId, sessionId: params.sessionId, lane: params.lane };
   const runObs = {
     ...runAttribution,
@@ -501,7 +501,8 @@ async function runWithModelFallbackInternal<T>(
             fallbackReason: isPrimary ? undefined : attempts.at(-1)?.reason,
           },
         },
-        deferSessionSuspension: hasRemainingCandidate || onRateLimit !== undefined,
+        deferSessionSuspension:
+          hasRemainingCandidate || onRateLimit !== undefined || retainsRequestedQuotaSuspension(),
         onDeferredSessionSuspension: recordSuspension,
         classifyResult: params.classifyResult,
         ...attemptContext(),

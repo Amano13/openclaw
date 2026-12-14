@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { vi, describe, expect, it } from "vitest";
 import { buildKnownAgentRunFailureReplyPayload } from "../auto-reply/reply/agent-runner-failure-reply.js";
+import * as sessionAccessor from "../config/sessions/session-accessor.js";
 import {
   loadExactSessionEntryFromStoreReadOnly,
   upsertSessionEntryCore,
@@ -13,6 +14,8 @@ import { ensureProfileForEmail } from "../state/user-profiles.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import * as authRuntime from "./auth-profiles.runtime.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store-runtime.js";
+import { createEmbeddedRunFailoverRetryController } from "./embedded-agent-runner/run/failover-retry-controller.js";
+import { handleEmbeddedPromptFailure } from "./embedded-agent-runner/run/prompt-failure.js";
 import { FailoverError } from "./failover-error.js";
 import { AgentHarnessPreflightError } from "./harness/errors.js";
 import { isFallbackSummaryError, type ModelFallbackRunFn } from "./model-fallback-attempt.js";
@@ -23,6 +26,7 @@ import {
   resolveModelFallbackAvailability,
 } from "./model-selection-config.js";
 import * as sessionSuspension from "./session-suspension.js";
+import { makeEmbeddedRunnerAttempt } from "./test-helpers/embedded-agent-runner-e2e-fixtures.js";
 import { createModelFallbackConfig } from "./test-helpers/model-fallback-config-fixture.js";
 
 function prepareRateLimitedProbe(provider: string, model: string, agentDir: string) {
@@ -188,6 +192,208 @@ it.each([
         failedModel,
       ]);
       expect(run.mock.calls.map(([provider, model]) => `${provider}/${model}`)).toEqual(dispatched);
+    });
+  },
+);
+
+it.each(["exhausted", "recovered", "billing"] as const)(
+  "settles only the retained manual suspension after profile rotation: %s",
+  async (outcome) => {
+    await withOpenClawTestState({ label: `manual-prompt-${outcome}` }, async (state) => {
+      const sessionId = `manual-prompt-${outcome}`;
+      const scope = {
+        agentId: "main",
+        sessionKey: `agent:main:${sessionId}`,
+        storePath: state.statePath("sessions.json"),
+      };
+      const cfg = {
+        ...createModelFallbackConfig("openai/ordinary", ["anthropic/backup"]),
+        session: { store: scope.storePath },
+        plugins: { enabled: false },
+      };
+      await sessionAccessor.upsertSessionEntryCore(scope, {
+        sessionId,
+        updatedAt: Date.now(),
+        providerOverride: "openai",
+        modelOverride: "picked",
+        modelOverrideSource: "user",
+      });
+      await state.writeAuthProfiles({
+        version: 1,
+        profiles: Object.fromEntries(
+          ["openai", "anthropic"].flatMap((provider) =>
+            ["first", "second"].map((id) => [
+              `${provider}:${id}`,
+              { type: "api_key", provider, key: "fixture-key" },
+            ]),
+          ),
+        ),
+      });
+      const persisted: string[][] = [];
+      const write = sessionAccessor.patchSessionEntryCore;
+      const observer = vi
+        .spyOn(sessionAccessor, "patchSessionEntryCore")
+        .mockImplementation(async (...args) => {
+          const result = await write(...args);
+          const saved =
+            sessionAccessor.loadExactSessionEntryFromStoreReadOnly(scope)?.entry.quotaSuspension;
+          if (saved) {
+            persisted.push([saved.reason, saved.failedProvider, saved.failedModel]);
+          }
+          return result;
+        });
+      const dispatched: string[] = [];
+      const marks: Promise<void>[] = [];
+      try {
+        const result = runWithModelFallback({
+          cfg,
+          agentId: "main",
+          agentDir: state.agentDir(),
+          sessionId,
+          sessionKey: scope.sessionKey,
+          provider: "openai",
+          model: "picked",
+          manifestPlugins: [],
+          modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
+          run: async (provider, model) => {
+            dispatched.push(`${provider}/${model}`);
+            const store = ensureAuthProfileStore(state.agentDir());
+            const runInput = {
+              runParams: {
+                config: cfg,
+                sessionId,
+                sessionFile: state.statePath(`${sessionId}.jsonl`),
+                workspaceDir: state.agentDir(),
+                prompt: "Respond",
+                timeoutMs: 60_000,
+                runId: sessionId,
+              },
+              globalLane: "test",
+              agentDir: state.agentDir(),
+              startedAtMs: Date.now(),
+              fallbackConfigured: model === "backup",
+              suspendForFailure: sessionSuspension.captureSessionSuspension(),
+            };
+            let second = false;
+            const controller = createEmbeddedRunFailoverRetryController({
+              runInput,
+              getSessionId: () => sessionId,
+              preparedRuntime: {
+                provider,
+                modelId: model,
+                profileFailureStore: store,
+                getApiKeyInfo: () => null,
+                snapshot: () => ({
+                  lastProfileId: `${provider}:${second ? "second" : "first"}`,
+                  pluginHarnessOwnsTransport: false,
+                  agentHarness: { id: "openclaw" },
+                }),
+                advanceAttemptAuthProfile: async () => {
+                  if (
+                    second ||
+                    (model === "picked" ? outcome !== "billing" : outcome !== "recovered")
+                  ) {
+                    return false;
+                  }
+                  second = true;
+                  return true;
+                },
+              },
+            });
+            const params: Parameters<typeof handleEmbeddedPromptFailure>[0] = {
+              runInput,
+              normalizedAttempt: {
+                attempt: makeEmbeddedRunnerAttempt({ sessionIdUsed: sessionId }),
+                activeErrorContext: { provider, model },
+                sessionIdUsed: sessionId,
+                resolveReplayInvalidForAttempt: () => false,
+                setTerminalLifecycleMeta: () => {},
+              },
+              terminal: {
+                promptError: new Error("rate limit exceeded"),
+                promptErrorSource: "prompt",
+                aborted: false,
+                externalAbort: false,
+                timedOutByRunBudget: false,
+              },
+              preparedRuntime: {
+                provider,
+                modelId: model,
+                attemptAuthProfileStore: store,
+                maybeRefreshRuntimeAuthForAuthError: async () => false,
+                attemptedThinking: new Set(),
+              },
+              runtime: {
+                lastProfileId: `${provider}:first`,
+                thinkLevel: "low",
+                pluginHarnessOwnsTransport: false,
+              },
+              suspensionSessionId: sessionId,
+              runtimeAuthRetry: false,
+              buildErrorAgentMeta: () => ({ sessionId, provider, model }),
+              failover: {
+                ...controller,
+                maybeMarkAuthProfileFailure: (failure) => {
+                  const mark = controller.maybeMarkAuthProfileFailure(failure);
+                  marks.push(mark);
+                  return mark;
+                },
+              },
+              getThinkLevel: () => "low",
+              traceAttempts: [],
+              previousRetryFailoverReason: null,
+            };
+            const retry = await handleEmbeddedPromptFailure(params);
+            expect(retry.action).toBe("retry");
+            await Promise.all(marks);
+            if (outcome === "recovered") {
+              return "Recovered answer";
+            }
+            params.runtime.lastProfileId = `${provider}:second`;
+            params.terminal.promptError = new Error("Insufficient credits. Please top up.");
+            await handleEmbeddedPromptFailure(params);
+            throw new Error("billing must stop the model run");
+          },
+        });
+        if (outcome === "recovered") {
+          await expect(result).resolves.toMatchObject({
+            model: "backup",
+            result: "Recovered answer",
+          });
+        } else {
+          await expect(result).rejects.toThrow(
+            outcome === "billing" ? "Insufficient credits" : "rate limit",
+          );
+        }
+      } finally {
+        await Promise.all(marks);
+        await sessionSuspension.suspendSession({
+          cfg: undefined,
+          sessionId: "queue-barrier",
+          reason: "manual",
+          failedProvider: "fixture",
+          failedModel: "barrier",
+        });
+        observer.mockRestore();
+      }
+      const expected =
+        outcome === "recovered"
+          ? []
+          : [[outcome === "billing" ? "manual" : "quota_exhausted", "openai", "picked"]];
+      expect(persisted).toEqual(expected);
+      const entry = sessionAccessor.loadExactSessionEntryFromStoreReadOnly(scope)?.entry;
+      expect(entry).toMatchObject({
+        providerOverride: "openai",
+        modelOverride: "picked",
+        modelOverrideSource: "user",
+      });
+      const saved = entry?.quotaSuspension;
+      expect(saved && [saved.reason, saved.failedProvider, saved.failedModel]).toEqual(
+        expected.at(-1),
+      );
+      expect(dispatched).toEqual(
+        outcome === "billing" ? ["openai/picked"] : ["openai/picked", "anthropic/backup"],
+      );
     });
   },
 );

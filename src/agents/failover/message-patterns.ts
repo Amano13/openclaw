@@ -154,7 +154,7 @@ const RATE_LIMIT_429_RE =
 const ERROR_PATTERNS = {
   rateLimit: [
     /\brate_limit(?:ed|_error|_exceeded|_reached)\b/i,
-    /\brate[_ ]limits? (?:(?:(?:has|have|had) been|is|are|was|were) )?(?:exceeded|reached)\b/i,
+    /\brate[_ ]limits? (?:of \d+(?:[.,]\d+)* (?:requests?|tokens?)(?: per (?:second|minute|hour|day))? )?(?:(?:(?:has|have|had) been|is|are|was|were) )?(?:exceeded|reached)\b/i,
     /(?:^|:\s*)rate[_ ]limit(?:ed|ing| error)?(?:[.!:](?:\s|$)|\s*$)/i,
     /(?:^|:\s*)rate[_ ]limited (?:by|for|until)\b/i,
     /\b(?:(?:being|been|still|currently) rate[_ ]limited|(?:am|is|are|was|were)(?: currently)? rate[_ ]limit(?:ed|ing))\b/i,

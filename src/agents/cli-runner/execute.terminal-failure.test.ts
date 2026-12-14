@@ -22,6 +22,7 @@ it.each(
       resetAfterMs: 2_000,
     },
     { mode, errorText: "Rate limit has been exceeded.", limited: true },
+    { mode, errorText: "Rate limit of 10 requests per second exceeded", limited: true },
     { mode, errorText: "Failed to load rate limiting configuration.", limited: false },
     {
       mode,
