@@ -49,7 +49,10 @@ export async function openWorkspace(dir: string) {
   });
 }
 
-export async function retiredMemoryFiles(files: WorkspaceRoot) {
+export async function retiredMemoryFiles(
+  files: WorkspaceRoot,
+  deferRead?: (error: unknown) => void,
+) {
   const found: RetiredFile[] = [];
   for (const dir of ["memory/.dreams", "memory/.dreams/session-corpus"]) {
     const entries = await files.list(dir, { withFileTypes: true }).catch((error: unknown) => {
@@ -70,7 +73,17 @@ export async function retiredMemoryFiles(files: WorkspaceRoot) {
         continue;
       }
       const relative = `${dir}/${name}`;
-      const { buffer } = await files.read(relative);
+      const read = await files.read(relative).catch((error: unknown) => {
+        if (!deferRead) {
+          throw error;
+        }
+        deferRead(error);
+        return undefined;
+      });
+      if (!read) {
+        continue;
+      }
+      const { buffer } = read;
       const hash = digest(buffer);
       const file: RetiredFile = {
         relative,

@@ -34,7 +34,6 @@ export async function planDoctorStartupMigrations(params: {
       }),
     }));
   }
-  const { planRetiredMemoryStartup } = await import("./doctor-retired-memory.js");
   const databasePath = resolveOpenClawStateSqlitePath(env);
   const selection = await readCronStoreSelectionForDoctor(cfg, env);
   const storePath = selection.status === "ready" ? selection.storePath : undefined;
@@ -48,9 +47,21 @@ export async function planDoctorStartupMigrations(params: {
         (await hasLegacyCronStoreRepairWork({ cfg, state, recoverQuarantinedScheduleJobs: true }))
       ? "work"
       : "none";
-  const memory = await planRetiredMemoryStartup(cfg, env);
+  let memory: DoctorStartupMigration | undefined;
+  try {
+    const { planRetiredMemoryStartup } = await import("./doctor-retired-memory.js");
+    memory = await planRetiredMemoryStartup(cfg, env);
+  } catch (error) {
+    memory = {
+      id: "retired-memory-state",
+      pending: "work",
+      databasePaths: [],
+      apply: async () => {
+        throw error;
+      },
+    };
+  }
   return [
-    ...(memory ? [memory] : []),
     {
       id: "cron-payloads",
       pending: payloadPending,
@@ -68,14 +79,21 @@ export async function planDoctorStartupMigrations(params: {
           storePath,
           readOnly: true,
         });
-        return current
-          ? applyLegacyCronStoreRepair({
-              cfg,
-              state: current,
-              recoverQuarantinedScheduleJobs: true,
-            })
-          : { changes: [], warnings: [] };
+        if (!current) {
+          return { changes: [], warnings: [] };
+        }
+        const backup = await memory?.prepareBackup?.();
+        const result = await applyLegacyCronStoreRepair({
+          cfg,
+          state: current,
+          recoverQuarantinedScheduleJobs: true,
+        });
+        return {
+          changes: [...(backup?.changes ?? []), ...result.changes],
+          warnings: result.warnings,
+        };
       },
     },
+    ...(memory ? [memory] : []),
   ];
 }

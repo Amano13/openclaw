@@ -6,6 +6,7 @@ import { replaceSessionEntry } from "../config/sessions/session-accessor.js";
 import { makeCronJob } from "../cron/delivery.test-helpers.js";
 import { loadCronJobsStore, saveCronJobsStore } from "../cron/store.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
+import * as retirement from "./doctor-retired-memory.js";
 import { planDoctorStartupMigrations } from "./doctor-startup-migrations.js";
 
 afterEach(() => vi.restoreAllMocks());
@@ -61,36 +62,66 @@ it.each(["legacy-source", "archived-session"] as const)(
   },
 );
 
-it("retires a managed sweep before scheduling without removing an authored namesake", async () => {
-  await withOpenClawTestState({ label: "retired-sweep" }, async (state) => {
-    const store = state.statePath("cron", "jobs.json");
-    const name = "Memory Dreaming Promotion";
-    const authored = makeCronJob({ id: "authored", name, enabled: false });
-    await saveCronJobsStore(store, {
-      version: 1,
-      jobs: [
-        makeCronJob({
-          id: "managed",
-          name,
-          declarationKey: "memory-core:memory-dreaming-promotion",
-          payload: {
-            kind: "agentTurn",
-            message: "__openclaw_memory_core_short_term_promotion_dream__",
-          },
-        }),
-        authored,
-      ],
-    });
-    const plan = () =>
-      planDoctorStartupMigrations({ cfg: { plugins: { enabled: false } }, env: state.env });
-    for (const migration of await plan()) {
-      if (migration.pending === "work") {
-        await migration.apply();
+it.each(["healthy", "planning", "apply"] as const)(
+  "retires only the managed sweep with %s workspace retirement",
+  async (failure) => {
+    await withOpenClawTestState({ label: "retired-sweep" }, async (state) => {
+      const store = state.statePath("cron", "jobs.json");
+      const name = "Memory Dreaming Promotion";
+      const authored = makeCronJob({ id: "authored", name, enabled: false });
+      await saveCronJobsStore(store, {
+        version: 1,
+        jobs: [
+          makeCronJob({
+            id: "managed",
+            name,
+            declarationKey: "memory-core:memory-dreaming-promotion",
+            payload: {
+              kind: "agentTurn",
+              message: "__openclaw_memory_core_short_term_promotion_dream__",
+            },
+          }),
+          authored,
+        ],
+      });
+      const plan = () =>
+        planDoctorStartupMigrations({ cfg: { plugins: { enabled: false } }, env: state.env });
+      const error = new Error("workspace unavailable");
+      const planner = vi.spyOn(retirement, "planRetiredMemoryStartup");
+      if (failure === "planning") {
+        planner.mockRejectedValueOnce(error);
       }
-    }
-    expect((await loadCronJobsStore(store)).jobs).toEqual([
-      expect.objectContaining({ id: authored.id, name, payload: authored.payload, enabled: false }),
-    ]);
-    expect((await plan()).every((owner) => owner.pending === "none")).toBe(true);
-  });
-});
+      if (failure === "apply") {
+        planner.mockResolvedValueOnce({
+          id: "retired-memory-state",
+          pending: "work",
+          databasePaths: [],
+          apply: async () => {
+            throw error;
+          },
+        });
+      }
+      const run = async () => {
+        for (const migration of await plan()) {
+          if (migration.pending === "work") {
+            await migration.apply();
+          }
+        }
+      };
+      if (failure === "healthy") {
+        await run();
+      } else {
+        await expect(run()).rejects.toBe(error);
+      }
+      expect((await loadCronJobsStore(store)).jobs).toEqual([
+        expect.objectContaining({
+          id: authored.id,
+          name,
+          payload: authored.payload,
+          enabled: false,
+        }),
+      ]);
+      expect((await plan()).every((owner) => owner.pending === "none")).toBe(true);
+    });
+  },
+);

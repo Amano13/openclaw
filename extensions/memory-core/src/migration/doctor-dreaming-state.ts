@@ -92,7 +92,8 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
   const claims = new Set<string>();
   const files = await openWorkspace(workspaceDir);
   const notes = files ? memoryNoteReader(files) : undefined;
-  const sources = files ? await retiredMemoryFiles(files) : [];
+  const unreadable: unknown[] = [];
+  const sources = files ? await retiredMemoryFiles(files, (error) => unreadable.push(error)) : [];
   const corpusPaths = new Set(sources.filter((file) => file.corpus).map((file) => file.relative));
   const checkpoints = new Map<string, () => Promise<void>>();
   const rows: Array<() => Promise<void>> = [];
@@ -232,6 +233,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
   }
   const targets = corpusPaths.size ? await agentTargets(agentIds, env) : [];
   return {
+    unreadable,
     databases: targets.map((owner) => owner.path),
     workspaceDir,
     rows,
@@ -295,7 +297,7 @@ export async function planRetiredMemoryState(input: Input) {
   const plans: Awaited<ReturnType<typeof workspacePlan>>[] = [];
   for (const { workspaceDir, agentIds } of await workspaces(input)) {
     const plan = await workspacePlan(workspaceDir, agentIds, input);
-    if (plan.rows.length || plan.sources.length) {
+    if (plan.rows.length || plan.sources.length || plan.unreadable.length) {
       plans.push(plan);
     }
   }
@@ -303,14 +305,22 @@ export async function planRetiredMemoryState(input: Input) {
     plan.sources.map(({ relative }) => path.join(plan.workspaceDir, relative)),
   );
   const rowCount = plans.reduce((sum, plan) => sum + plan.rows.length, 0);
+  const unreadable = plans.flatMap((plan) => plan.unreadable);
   const summary = `${rowCount} retired Dreaming state rows and ${files.length} machine files`;
   return {
     files,
     databases: plans.flatMap((plan) => plan.databases),
     databaseWork:
       rowCount > 0 || plans.some((plan) => plan.sources.some((file) => file.events || file.corpus)),
-    preview: plans.length ? [`- Remove ${summary}`] : [],
+    preview: unreadable.length
+      ? ["- Retry unreadable retired Memory Core files"]
+      : plans.length
+        ? [`- Remove ${summary}`]
+        : [],
     async apply() {
+      if (unreadable.length) {
+        throw unreadable[0];
+      }
       for (const plan of plans) {
         await plan.apply();
       }
