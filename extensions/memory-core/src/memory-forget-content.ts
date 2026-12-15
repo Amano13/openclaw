@@ -1,7 +1,7 @@
 import { sha256Hex } from "openclaw/plugin-sdk/node-crypto-runtime";
 import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 import { escapeRegExp } from "openclaw/plugin-sdk/text-utility-runtime";
-import { indexSessionImportItems } from "./session-import-item.js";
+import { assertSeparateSessionImports, indexSessionImportItems } from "./session-import-item.js";
 
 export function referencesSession(
   value: string,
@@ -46,6 +46,7 @@ function containsQuotation(line: string, quotations?: Quotations) {
 
 export function scrubMemoryContent(params: {
   content: string;
+  source?: string;
   entryKeys: ReadonlySet<string>;
   sessionIds: ReadonlySet<string>;
   corpusSnippets: ReadonlySet<string>;
@@ -54,6 +55,9 @@ export function scrubMemoryContent(params: {
 }): { content: string; removedEntries: number; removedLines: number } {
   const lines = params.content.split("\n");
   const originalLength = lines.length;
+  if (params.source) {
+    assertSeparateSessionImports(lines, params.agentId, params.sessionIds, params.source);
+  }
   const imports = indexSessionImportItems(params.content, lines);
   const corpusSnippets = [...params.corpusSnippets];
   let removedEntries = 0;

@@ -511,6 +511,40 @@ describe("runSessionBackfill", () => {
     await expect(fs.stat(created)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("settles a pending publication by its retained identity after a correction", async () => {
+    const workspaceDir = await createIsolatedWorkspace("publication-recovery-");
+    await seedOwner("partial", "Meet on Tuesday.");
+    const file = path.join(workspaceDir, "memory/session-backfill/main/2026-02-01.md");
+    const workspaceState = await import("./dreaming-state.js");
+    const write = workspaceState.writeMemoryCoreWorkspaceEntry;
+    using failure = vi
+      .spyOn(workspaceState, "writeMemoryCoreWorkspaceEntry")
+      .mockImplementation(async (params) => {
+        if (
+          params.namespace === SESSION_BACKFILL_REWIND_NAMESPACE &&
+          typeof params.value === "object" &&
+          params.value &&
+          "applied" in params.value
+        ) {
+          throw new Error("Interrupted applied receipt");
+        }
+        await write(params);
+      });
+    await expect(runBackfill(workspaceDir, { apply: true })).rejects.toThrow(
+      "Interrupted applied receipt",
+    );
+    failure.mockRestore();
+    const corrected = (await fs.readFile(file, "utf8")).replace("Tuesday", "Thursday");
+    await fs.writeFile(file, corrected);
+    expect((await runBackfill(workspaceDir, { apply: true })).stagedEntries).toBe(0);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
+    expect(
+      (await runBackfill(workspaceDir, { rollback: true })).rollback?.removedStagedEntries,
+    ).toBe(0);
+    expect(await fs.readFile(file, "utf8")).toBe(corrected);
+    expect((await runBackfill(workspaceDir)).candidateCount).toBe(0);
+  });
+
   it.each([null, "", "A handwritten note.\r\n"])(
     "settles an interrupted rollback over %j without replaying retained edits",
     async (original) => {

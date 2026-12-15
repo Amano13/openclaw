@@ -439,6 +439,8 @@ selected database before removing artifacts. Transcript indexing, including `mem
 removing an admission-policy rule does not undo it. Future sessions with new
 IDs are not excluded by a previous purge.
 
+If you joined imports from different sessions on one Markdown line, preview and Forget stop before changing any data. Split the imports onto separate lines, keeping each excerpt with its marker, then retry.
+
 Historical session-backfill diary facts and reflections carry entry markers and
 source origins, including REM previews and diary blocks left by a failed apply.
 Forgetting removes each matching line, including transformed or combined claims;

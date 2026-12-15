@@ -54,7 +54,7 @@ import { readSessionIngestionState, writeSessionIngestionState } from "./session
 import {
   indexSessionQuotations,
   readSessionEvidence,
-  SESSION_EVIDENCE_NAMESPACE,
+  updateSessionEvidence,
 } from "./session-corpus-evidence.js";
 import { SESSION_CORPUS_RELATIVE_DIR } from "./session-ingestion.js";
 import { hashMemoryContent } from "./short-term-promotion-memory-write.js";
@@ -195,9 +195,10 @@ async function forgetWorkspaceMemory(
   );
   const quotations = indexSessionQuotations(linked);
   const memoryRewrites: MemoryRewrite[] = [];
-  const scrub = (content: string) =>
+  const scrub = (content: string, source: string) =>
     scrubMemoryContent({
       content,
+      source,
       entryKeys,
       sessionIds,
       corpusSnippets,
@@ -224,7 +225,7 @@ async function forgetWorkspaceMemory(
         untargetableEntryKeys.add(key);
       }
     }
-    const scrubbed = scrub(content);
+    const scrubbed = scrub(content, path.relative(workspaceDir, absolutePath));
     if (/^## Memory Consolidation History\r?$[\s\S]*^ {2}- `[+-] /mu.test(scrubbed.content)) {
       refusals.push(
         `Cannot trace historical consolidation highlights in ${path.relative(workspaceDir, absolutePath)}; review them manually.`,
@@ -301,7 +302,7 @@ async function forgetWorkspaceMemory(
   );
   let rewrittenBackups = 0;
   const nextBackups = backups.map(({ key, value }) => {
-    const scrubbed = scrub(value.content);
+    const scrubbed = scrub(value.content, `memory backup ${key}`);
     if (scrubbed.content === value.content) {
       return { key, value };
     }
@@ -517,12 +518,6 @@ async function forgetWorkspaceMemory(
         input: { agentId: params.agentId, entryKeys: [...entryKeys] },
       }),
   );
-  for (const { key } of linked) {
-    await deleteMemoryCoreWorkspaceEntry({
-      workspaceDir,
-      namespace: SESSION_EVIDENCE_NAMESPACE,
-      key,
-    });
-  }
+  await updateSessionEvidence(workspaceDir, new Map(linked.map(({ key }) => [key, null])));
   return { kind: "complete", report };
 }

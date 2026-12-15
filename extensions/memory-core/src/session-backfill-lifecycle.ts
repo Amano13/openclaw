@@ -442,14 +442,16 @@ export async function openSessionBackfillJournal(workspaceDir: string, agentId: 
       let boundary = "";
       const outputs = new Map<string, string>();
       for (const item of selected) {
-        const line = `- ${item.rendered} <!-- openclaw:session-import:${item.scope}:${item.hash} -->`;
+        const marker = `<!-- openclaw:session-import:${item.scope}:${item.hash} -->`;
+        const line = `- ${item.rendered} ${marker}`;
         const output = corpusOutput(day, line, 0);
-        if (!existing.has(line)) {
+        const reserved = prior.reservations.has(output);
+        if (!existing.has(line) && !(reserved && previous.includes(marker))) {
           additions.push(line);
           if (previous) {
             boundary = `\n${sessionImportBoundary(item.hash)}`;
           }
-        } else if (!prior.reservations.has(output)) {
+        } else if (!reserved) {
           continue;
         }
         outputs.set(item.hash, output);

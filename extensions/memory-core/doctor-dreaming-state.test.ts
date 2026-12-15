@@ -11,6 +11,7 @@ import { memoryHostWorkspacePrefix } from "./src/migration/doctor-host-event-sou
 import {
   indexSessionQuotations,
   readSessionEvidence,
+  updateSessionEvidence,
   SESSION_EVIDENCE_NAMESPACE,
 } from "./src/session-corpus-evidence.js";
 import { resetMemoryCoreStateForTests } from "./src/test-helpers.js";
@@ -239,9 +240,20 @@ it("leaves the source and earlier attribution intact when lineage storage is ful
   const source = path.join(dir, "2026-01-01.txt");
   const first = "User: My first exact quotation.";
   const second = "Assistant: My second exact quotation.";
-  const raw = `[main/sessions/main/one#L1] ${first}\n[main/sessions/main/two#L2] ${second}\n`;
+  const shared = "User: Keep this separate quotation.";
+  const lines = Array.from(
+    { length: 127 },
+    (_, i) => `[main/sessions/main/other#L${i + 1}] ${shared}`,
+  );
+  const raw = [
+    `[main/sessions/main/one#L1] ${first}`,
+    ...lines,
+    `[main/sessions/main/two#L2] ${second}`,
+    "",
+  ].join("\n");
   await fs.writeFile(source, raw);
-  await fs.writeFile(path.join(fixture.workspaceDir, "DREAMS.md"), `- ${first}\n- ${second}\n`);
+  const note = path.join(fixture.workspaceDir, "DREAMS.md");
+  await fs.writeFile(note, `- ${first}\n- ${shared}\n- ${second}\n`);
   const target = input();
   const open = target.context.openPluginStateKeyedStore;
   target.context.openPluginStateKeyedStore = <T>(options: OpenKeyedStoreOptions) =>
@@ -252,20 +264,15 @@ it("leaves the source and earlier attribution intact when lineage storage is ful
     code: "PLUGIN_STATE_LIMIT_EXCEEDED",
   });
   expect(await fs.readFile(source, "utf8")).toBe(raw);
-  expect((await readSessionEvidence(fixture.workspaceDir)).map((row) => row.value.source)).toEqual([
-    "main/sessions/main/one",
-  ]);
-  const [retained] = await readSessionEvidence(fixture.workspaceDir);
-  await fs.writeFile(path.join(fixture.workspaceDir, "DREAMS.md"), `- ${second}\n`);
-  await state.deleteMemoryCoreWorkspaceEntry({
-    namespace: SESSION_EVIDENCE_NAMESPACE,
-    workspaceDir: fixture.workspaceDir,
-    key: retained!.key,
-  });
+  const retained = await readSessionEvidence(fixture.workspaceDir);
+  expect(retained).toHaveLength(128);
+  expect(retained[0]?.value.source).toBe("main/sessions/main/one");
+  await fs.writeFile(note, `- ${shared}\n- ${second}\n`);
+  await updateSessionEvidence(fixture.workspaceDir, new Map([[retained[0]!.key, null]]));
   await migration.migrateLegacyState(target);
-  expect((await readSessionEvidence(fixture.workspaceDir)).map((row) => row.value.source)).toEqual([
-    "main/sessions/main/two",
-  ]);
+  const recovered = await readSessionEvidence(fixture.workspaceDir);
+  expect(recovered.slice(0, -1)).toEqual(retained.slice(1));
+  expect(recovered.at(-1)?.value.source).toBe("main/sessions/main/two");
   await expect(fs.stat(source)).rejects.toMatchObject({ code: "ENOENT" });
 });
 

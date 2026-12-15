@@ -1,6 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 
+const IMPORT_PREFIX = "<!-- openclaw:session-import:";
 const IMPORT_IDENTITY = /<!-- openclaw:session-import:([^:\s]+):([^:\s]+):([\w-]{43}) -->/gu;
 const IMPORT_MARKER = new RegExp(`(?:^|\\s)${IMPORT_IDENTITY.source}\\s*$`, "u");
 const IMPORT_CITATION = /\[([^/\s]+)\/sessions\/([^\]]+)#L\d+\]/u;
@@ -18,6 +19,46 @@ export function* retainedSessionImportHashes(content: string, agentId: string) {
   for (const match of content.matchAll(IMPORT_IDENTITY)) {
     if (match[1] === agentId) {
       yield match[3]!;
+    }
+  }
+}
+
+export function hasSelectedSessionImport(
+  content: string,
+  agentId: string,
+  sessionIds: ReadonlySet<string>,
+) {
+  if (!content.includes(IMPORT_PREFIX)) {
+    return false;
+  }
+  for (const marker of content.matchAll(IMPORT_IDENTITY)) {
+    if (marker[1] === agentId && sessionIds.has(marker[2]!)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function assertSeparateSessionImports(
+  lines: readonly string[],
+  agentId: string,
+  sessionIds: ReadonlySet<string>,
+  source: string,
+) {
+  for (const [index, line] of lines.entries()) {
+    const first = line.indexOf(IMPORT_PREFIX);
+    if (first < 0 || !line.includes(IMPORT_PREFIX, first + 1)) {
+      continue;
+    }
+    const markers = Array.from(line.matchAll(IMPORT_IDENTITY));
+    if (
+      markers.length > 1 &&
+      markers.some((marker) => marker[1] === agentId && sessionIds.has(marker[2]!)) &&
+      markers.some((marker) => marker[1] !== markers[0]![1] || marker[2] !== markers[0]![2])
+    ) {
+      throw new Error(
+        `Cannot forget joined session imports at ${source}:${index + 1}. Split the imports onto separate lines, keeping each excerpt with its marker, then retry Forget.`,
+      );
     }
   }
 }
@@ -90,7 +131,7 @@ function importSourceSpans(content: string) {
 
 export function indexSessionImportItems(content: string, lines: readonly string[]) {
   const items = new Map<number, ImportItem>();
-  if (!content.includes("<!-- openclaw:session-import:")) {
+  if (!content.includes(IMPORT_PREFIX)) {
     return items;
   }
   const { citations, comments, ranges } = importSourceSpans(content);

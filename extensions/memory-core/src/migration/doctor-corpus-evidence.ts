@@ -6,11 +6,10 @@ import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import {
   readMemoryCoreWorkspaceEntries,
   SESSION_BACKFILL_REWIND_NAMESPACE,
-  writeMemoryCoreWorkspaceEntry,
 } from "../dreaming-state.js";
 import {
   readSessionEvidence,
-  SESSION_EVIDENCE_NAMESPACE,
+  updateSessionEvidence,
   type SessionEvidence,
 } from "../session-corpus-evidence.js";
 import {
@@ -216,13 +215,6 @@ export async function retainCorpusEvidence(
     }
   }
   await resolveEvidenceOrigins(workspaceDir, evidence, sources, targets, claims);
-  for (const [key, value] of evidence) {
-    await writeMemoryCoreWorkspaceEntry({
-      workspaceDir,
-      namespace: SESSION_EVIDENCE_NAMESPACE,
-      key,
-      value,
-    });
-  }
+  await updateSessionEvidence(workspaceDir, evidence);
   return retainedEntryKeys;
 }

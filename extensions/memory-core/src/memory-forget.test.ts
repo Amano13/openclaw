@@ -400,6 +400,26 @@ describe("memory forget", () => {
     },
   );
 
+  it("refuses joined session imports before changing files or tombstones", async () => {
+    const ids = ["first", "second"];
+    const joined =
+      ids
+        .map(
+          (id) =>
+            `- [main/sessions/main/${id}#L1] ${id} <!-- openclaw:session-import:main:${id}:${id[0]!.repeat(43)} -->`,
+        )
+        .join(" ") + "\n";
+    await h.write("MEMORY.md", joined);
+    for (const id of ids) {
+      for (const dryRun of [true, false]) {
+        await expect(forget(id, dryRun)).rejects.toThrow(/MEMORY.md:1.*separate lines/iu);
+      }
+    }
+    expect(tombstones()).toEqual([]);
+    expect((await forget("unrelated", true)).artifacts.memoryFiles).toBe(0);
+    expect(await h.read("MEMORY.md")).toBe(joined);
+  });
+
   it("attaches a standalone marker only to its immediately preceding session citation", () => {
     const marker = `<!-- openclaw:session-import:main:target:${"a".repeat(43)} -->`;
     const keep = "- [main/sessions/main/other#L2] Keep this.\n";
