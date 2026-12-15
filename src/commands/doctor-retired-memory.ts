@@ -3,6 +3,7 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { createPluginStateKeyedStore } from "../plugin-state/plugin-state-store.js";
 import type { PluginDoctorStateMigrationContext } from "../plugins/doctor-contract-module.js";
 import { loadBundledPluginPublicArtifactModuleFromCandidatesSync } from "../plugins/public-surface-loader.js";
+import { stateEngineInput } from "../state/openclaw-state-db-engine-input.js";
 import { resolveOpenClawStateSqlitePath } from "../state/openclaw-state-db.paths.js";
 import type { DoctorStartupMigration } from "./doctor-startup-migrations.js";
 
@@ -62,13 +63,24 @@ export async function planRetiredMemoryStartup(
     return undefined;
   }
   const plan = await owner.plan(cfg);
+  let prepared = false;
   async function prepareBackup() {
     const changes: string[] = [];
-    if (plan.databaseWork && existsSync(databasePath)) {
+    if (!plan.databaseWork) {
+      return { changes, warnings: [] };
+    }
+    const postgres = stateEngineInput() !== undefined;
+    const present = existsSync(databasePath);
+    if (postgres && !present) {
+      throw new Error(
+        "Cannot back up PostgreSQL memory state without its original database anchor. Restore the anchor before retirement.",
+      );
+    }
+    if (!prepared && present) {
       const { getDoctorMigrationFullBackup } =
         await import("../infra/update-doctor-migration-attribution.js");
       const pending = [databasePath, ...plan.databases].filter(
-        (db) => !getDoctorMigrationFullBackup(db),
+        (db) => (db === databasePath && postgres) || !getDoctorMigrationFullBackup(db),
       );
       if (pending.length) {
         const { backupDoctorMigrationDatabases } = await import("./doctor-migration-backup.js");
@@ -81,6 +93,7 @@ export async function planRetiredMemoryStartup(
           throw new Error(backup.warnings.join("\n"));
         }
         changes.push(...backup.changes);
+        prepared = true;
       }
     }
     return { changes, warnings: [] };
