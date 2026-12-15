@@ -43,6 +43,8 @@ type AgentRoutePath = {
   invalidPanel: boolean;
 };
 
+const RETIRED_DREAMS_PATH = "/settings/memory/dreams";
+
 const APP_ROUTE_DEFINITIONS = {
   settings: { path: "/settings" },
   chat: { path: "/chat" },
@@ -75,7 +77,7 @@ const APP_ROUTE_DEFINITIONS = {
   roles: { path: "/settings/roles" },
   automation: { path: "/settings/automation", aliases: ["/automation"] },
   mcp: { path: "/settings/mcp", aliases: ["/mcp"] },
-  memory: { path: "/settings/memory", aliases: ["/settings/memory/dreams"] },
+  memory: { path: "/settings/memory", aliases: [RETIRED_DREAMS_PATH] },
   search: { path: "/settings/search" },
   talk: { path: "/settings/talk" },
   infrastructure: { path: "/settings/infrastructure", aliases: ["/infrastructure"] },
@@ -248,6 +250,19 @@ export function isApplicationEntryPath(pathname: string, basePath: string): bool
     path === (base || "/") ||
     (path.startsWith(`${base}/`) && path.slice(base.length).toLowerCase() === "/index.html")
   );
+}
+
+export function applicationEntryRedirect(
+  routeId: RouteId | null,
+  pathname: string,
+  basePath: string,
+) {
+  if (isApplicationEntryPath(pathname, basePath)) {
+    return "chat";
+  }
+  return routeId === "memory" && pathname === `${normalizeBasePath(basePath)}${RETIRED_DREAMS_PATH}`
+    ? routeId
+    : null;
 }
 
 export function routeSearch(values: Record<string, string | null | undefined>): string {
