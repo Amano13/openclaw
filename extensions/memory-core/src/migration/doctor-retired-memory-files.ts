@@ -115,8 +115,8 @@ export async function retiredMemoryFiles(
       }
       try {
         if (day) {
-          const lines = text.split(/\r?\n/u).filter(Boolean);
-          if (!lines.length || !lines.every((line) => corpusLine.test(line))) {
+          const lines = text.split(/\r?\n/u);
+          if (!text.trim() || !lines.every((line) => !line.trim() || corpusLine.test(line))) {
             continue;
           }
           file.corpus = { day, lines };

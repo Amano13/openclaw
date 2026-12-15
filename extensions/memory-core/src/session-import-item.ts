@@ -72,7 +72,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
     let marker = markerInLine(first, limit ? citation : null);
     let end = start + 1;
     if (limit && (marker || citation)) {
-      const stop = range ? Math.min(limit + 1, lines.length) : limit;
+      const stop = Math.min(limit + 1, lines.length);
       for (let i = end; i < stop; i++) {
         const line = lines[i]!;
         const next = markerInLine(line, i < limit ? citation : null);

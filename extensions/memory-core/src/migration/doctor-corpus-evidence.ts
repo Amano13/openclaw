@@ -155,7 +155,10 @@ export async function retainCorpusEvidence(
       continue;
     }
     for (const raw of corpus.lines) {
-      const match = corpusLine.exec(raw)!;
+      const match = corpusLine.exec(raw);
+      if (!match) {
+        continue;
+      }
       const source = match[1]!;
       const snippet = match[3]!;
       const record: SessionEvidence = {

@@ -149,13 +149,16 @@ describe("memory forget source removal", () => {
       const quote = snippet.slice(0, 344 - prefix.length);
       const relative = "memory/.dreams/session-corpus/2026-01-01.txt";
       await fs.mkdir(path.dirname(h.path(relative)), { recursive: true });
-      await h.write(relative, `${prefix}${quote}\n`);
+      await h.write(
+        relative,
+        `\r\n[main/sessions/main/other#L7] User: Earlier unrelated line.\r\n\r\n${prefix}${quote}\r\n`,
+      );
       const key = "memory:claim:123456789abc";
       await h.writeEntry(SHORT_TERM_RECALL_NAMESPACE, key, {
         key,
         path: relative,
-        startLine: 1,
-        endLine: 1,
+        startLine: 4,
+        endLine: 4,
         snippet,
       });
       if (ids.length) {
