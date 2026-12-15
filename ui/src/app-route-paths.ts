@@ -579,13 +579,14 @@ export const APP_ROUTE_OFFLINE_PREFIXES = APP_ROUTE_IDS.filter(
 ).map((routeId) => `${pathForRoute(routeId)}/`);
 
 const DYNAMIC_ROUTE_MATCHERS = [
+  ["plugins", pluginCatalogIdFromPath],
+  ["templates", templateCatalogPackageNameFromPath],
   ["terminal", terminalSessionIdFromPath],
   ["plugin", pluginTabSlugFromPath],
   ["agents", agentRouteFromPath],
   ["activity", activityPersonFromPath],
   ["workboard", workboardBoardIdFromPath],
   ["memory", memoryTabFromPath],
-  ["plugins", pluginCatalogIdFromPath],
   ["plugins", isLegacyPluginsDiscoveryPath],
   ["plugin-settings", pluginSettingsIdFromPath],
   ["skills", isSkillsPagePath],
@@ -596,9 +597,6 @@ function dynamicRouteIdFromPath(
   pathname: string,
   basePath = "",
 ): keyof typeof DYNAMIC_ROUTE_PATH_PARAMS | null {
-  if (templateCatalogPackageNameFromPath(pathname, basePath)) {
-    return "templates";
-  }
   return (
     DYNAMIC_ROUTE_MATCHERS.find(([, matches]) => matches(pathname, basePath))?.[0] ??
     sessionRouteNamespaceFromPath(pathname, basePath)
@@ -606,11 +604,7 @@ function dynamicRouteIdFromPath(
 }
 
 export function dynamicRouteFromPath(pathname: string, basePath: string) {
-  const routeId = pluginCatalogIdFromPath(pathname, basePath)
-    ? "plugins"
-    : templateCatalogPackageNameFromPath(pathname, basePath)
-      ? "templates"
-      : dynamicRouteIdFromPath(pathname, basePath);
+  const routeId = dynamicRouteIdFromPath(pathname, basePath);
   return routeId && !(routeId === "memory" && memoryTabFromPath(pathname, basePath) === "overview")
     ? ([routeId, DYNAMIC_ROUTE_PATH_PARAMS[routeId], pathname] as const)
     : null;
