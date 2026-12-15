@@ -38,7 +38,7 @@ async function resolveEvidenceOrigins(
 ) {
   const ambiguous = new Map<
     string,
-    { agentId: string; literal: string; fileId: string; origins: Set<string> }
+    { agentId: string; candidates: NonNullable<SessionEvidence["origin"]>[]; origins: Set<string> }
   >();
   for (const [key, record] of evidence) {
     const identity = /^([^/]+)\/sessions\/([^/]+)\/([^/]+)$/u.exec(record.source);
@@ -47,8 +47,14 @@ async function resolveEvidenceOrigins(
       const literal = identity[3]!;
       const fileId = parseUsageCountedSessionIdFromFileName(literal);
       if (fileId) {
-        const item = { agentId, literal, fileId, origins: new Set<string>() };
-        ambiguous.set(key, item);
+        ambiguous.set(key, {
+          agentId,
+          candidates: [
+            { agentId, sessionId: literal, kind: "sqlite" },
+            { agentId, sessionId: fileId, kind: "file" },
+          ],
+          origins: new Set(),
+        });
       } else {
         record.origin = { agentId, sessionId: literal, kind: "sqlite" };
       }
@@ -85,7 +91,6 @@ async function resolveEvidenceOrigins(
         const record = evidence.get(key);
         if (
           item?.agentId === agentId &&
-          (sessionId === item.literal || sessionId === item.fileId) &&
           record &&
           renderSessionCorpusLine(record.source, record.line, claim.snippet) === raw
         ) {
@@ -93,20 +98,19 @@ async function resolveEvidenceOrigins(
         }
       }
     }
-    for (const [key, { agentId, literal, fileId, origins }] of ambiguous) {
+    for (const [key, { agentId, candidates, origins }] of ambiguous) {
       const record = evidence.get(key)!;
       const prior = previous.get(key);
       if (
         prior?.source === record.source &&
         prior.day === record.day &&
-        prior.origin?.agentId === agentId &&
-        (prior.origin.sessionId === literal || prior.origin.sessionId === fileId)
+        prior.origin?.agentId === agentId
       ) {
         origins.add(prior.origin.sessionId);
       }
-      if (origins.size === 1) {
-        const sessionId = origins.has(literal) ? literal : fileId;
-        record.origin = { agentId, sessionId, kind: sessionId === literal ? "sqlite" : "file" };
+      const matches = candidates.filter((origin) => origins.has(origin.sessionId));
+      if (matches.length === 1) {
+        record.origin = matches[0]!;
       }
     }
   }
