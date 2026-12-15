@@ -87,9 +87,11 @@ it.each([
 });
 
 it.each([
+  ["Rate limit hit. Please try again later.", "rate_limit"],
+  ["LLM request rate limited.", "rate_limit"],
   ["rate limit", "rate_limit"],
   ["Rate limit has been exceeded.", "rate_limit"],
-  ["Rate limit for this model has been exceeded", "rate_limit"],
+  ["Rate limit for gpt-4.1 has been exceeded", "rate_limit"],
   ["Rate limited, please retry in 10 seconds", "rate_limit"],
   ["Failed to load rate limit for this model configuration.", null],
   ["Rate limit, invalid configuration", null],
@@ -100,6 +102,7 @@ it.each([
   ["Rate limit: invalid configuration", null],
   ["Rate limit (RPM) exceeded", "rate_limit"],
   ["Rate limit: exceeded", "rate_limit"],
+  ["Rate limit: retry in 10s", "rate_limit"],
   ["TPM", "rate_limit"],
   ["Usage limit has been reached.", "rate_limit"],
   ["You have exceeded your tokens per day limit.", "rate_limit"],

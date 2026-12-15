@@ -20,7 +20,18 @@ it.each([
     stderr: "429 Too Many Requests",
     reason: "auth",
   },
-  { message: "Could not initialize CLI", metadata: {}, stderr: "", reason: "unknown" },
+  {
+    message: "Could not initialize CLI",
+    metadata: {},
+    stderr: "429 Too Many Requests",
+    reason: "unknown",
+  },
+  {
+    message: "CLI command failed",
+    metadata: {},
+    stderr: "429 Too Many Requests",
+    reason: "rate_limit",
+  },
   {
     message: "Request failed",
     metadata: { status: 401 },

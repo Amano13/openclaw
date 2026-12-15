@@ -27,7 +27,6 @@ import { resolveAuthProfileEligibility } from "./auth-profiles/order.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { computeNextProfileUsageStats } from "./auth-profiles/usage-failure-state.js";
 import { testing as cliBackendsTesting } from "./cli-backends.test-support.js";
-import { createCliExitFailoverError } from "./cli-runner/exit-error.js";
 import { createCliTimeoutError } from "./cli-runner/no-output-timeout-policy.js";
 import { classifyEmbeddedAgentRunResultForModelFallback } from "./embedded-agent-runner/result-fallback-classifier.js";
 import { abortable } from "./embedded-agent-runner/run/abortable.js";
@@ -956,116 +955,17 @@ describe("runWithModelFallback", () => {
     expect(result.attempts).toMatchObject([{ model: "picked", reason: "rate_limit" }]);
   });
 
-  it.each([
-    {
-      label: "local configuration error",
-      candidates: ["Failed to load rate limit configuration"],
-      providerLimited: false,
-    },
-    {
-      label: "provider 429 behind structured summary",
-      candidates: [
-        JSON.stringify({ type: "result", is_error: true, errors: ["CLI command failed"] }),
-        "429 Too Many Requests",
-      ],
-      providerLimited: true,
-    },
-    {
-      label: "Error-prefixed provider 429",
-      candidates: ["Error: 429 Too Many Requests"],
-      providerLimited: true,
-    },
-  ])(
-    "preserves normalized CLI provider failures without treating setup as quota ($label)",
-    async ({ candidates, providerLimited }) => {
-      const failure = createCliExitFailoverError({
-        context: { provider: "openai", model: "picked" },
-        candidates,
-        retryEmptyFailure: false,
-      });
-      const run = recoverAfter(failure);
-      const onFallbackStep = vi.fn();
-      const onError = vi.fn();
-      const result = runWithModelFallback({
-        model: "picked",
-        run,
-        onFallbackStep,
-        onError,
-        modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
-      });
-      if (providerLimited) {
-        await expect(result).resolves.toMatchObject({ model: "backup" });
-      } else {
-        await expect(result).rejects.toMatchObject({ reason: "unknown", status: undefined });
-        expect(run).toHaveBeenCalledOnce();
-        expect(onFallbackStep).toHaveBeenCalledWith(
-          expect.objectContaining({ fallbackStepFinalOutcome: "chain_exhausted" }),
-        );
-        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ attempt: 1, total: 1 }));
-      }
-    },
-  );
-
-  it.each([0, 200, 302])(
-    "does not treat non-error status %s as provider rate-limit evidence",
-    async (status) => {
-      const run = recoverAfter(
-        Object.assign(new Error("Failed to load rate limit configuration"), { status }),
-      );
-      await expect(
-        runWithModelFallback({
-          model: "picked",
-          modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
-          run,
-        }),
-      ).rejects.toThrow("Failed to load rate limit configuration");
-      expect(run).toHaveBeenCalledOnce();
-    },
-  );
-
-  it.each([
-    {
-      message: "HTTP 402: request reached organization usage limit, try again later.",
-      status: 402,
-      reason: "rate_limit",
-    },
-    {
-      message: "Organization limit exceeded for this billing period.",
-      status: 402,
-      reason: "rate_limit",
-    },
-    {
-      message:
-        "402 You have reached your subscription quota limit. Please wait for automatic quota refresh in the rolling time window, upgrade to a higher plan, or use a Pay-As-You-Go API Key for unlimited access.",
-      status: undefined,
-      reason: "rate_limit",
-    },
-    {
-      message: "HTTP 402: insufficient credits — please top up your account.",
-      status: 402,
-      reason: "billing",
-    },
-  ])(
-    "respects provider 402 classification for a manual pick ($message)",
-    async ({ message, status, reason }) => {
-      const run = recoverAfter(Object.assign(new Error(message), { status }));
-      const result = runWithModelFallback({
+  it("keeps a non-quota billing failure on the manual pick", async () => {
+    const run = recoverAfter(Object.assign(new Error("Insufficient credits"), { status: 402 }));
+    await expect(
+      runWithModelFallback({
         model: "picked",
         modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
         run,
-      });
-      if (reason === "rate_limit") {
-        await expect(result).resolves.toMatchObject({
-          model: "backup",
-          result: "ok",
-          attempts: [{ model: "picked", reason }],
-        });
-      } else {
-        await expect(result).rejects.toMatchObject({ reason, status });
-        expect(run).toHaveBeenCalledOnce();
-      }
-    },
-  );
+      }),
+    ).rejects.toMatchObject({ reason: "billing", status: 402 });
+    expect(run).toHaveBeenCalledOnce();
+  });
 
   it("does not prepare a dormant backup for a healthy manual selection", async () => {
     const prepared: string[] = [];

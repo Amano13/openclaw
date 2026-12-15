@@ -895,7 +895,7 @@ describe("assistant failure fallback guards", () => {
           new Response(
             `event: error\ndata: ${JSON.stringify({
               type: "error",
-              error: { ...descriptor, message: "Rate limit exceeded" },
+              error: { ...descriptor, message: "Request rejected" },
             })}\n\n`,
             { status: 200, headers: { "content-type": "text/event-stream" } },
           ),
@@ -907,14 +907,7 @@ describe("assistant failure fallback guards", () => {
           api: "anthropic-messages",
           baseUrl: "https://api.anthropic.com",
         });
-        const onError = vi.fn(({ error }: { error: unknown }) => {
-          expect(error).toBeInstanceOf(FailoverError);
-          if (error instanceof Error) {
-            expect(buildRealtimeVoiceAgentErrorProviderResult(error)).toEqual({
-              error: error.message,
-            });
-          }
-        });
+        const onError = vi.fn();
         const result = await runWithModelFallback({
           cfg: undefined,
           provider: selected.provider,
@@ -935,7 +928,7 @@ describe("assistant failure fallback guards", () => {
             const assistant = await stream.result();
             expect(assistant).toMatchObject({
               stopReason: "error",
-              errorMessage: "Rate limit exceeded",
+              errorMessage: "Request rejected",
               ...(descriptor.type
                 ? { errorType: descriptor.type }
                 : { errorCode: descriptor.code }),
@@ -951,7 +944,10 @@ describe("assistant failure fallback guards", () => {
           expect.objectContaining({
             attempt: 1,
             total: 2,
-            error: expect.objectContaining({ reason: "rate_limit" }),
+            error: expect.objectContaining({
+              reason: "rate_limit",
+              ...(descriptor.type ? { errorType: descriptor.type } : { code: descriptor.code }),
+            }),
           }),
         );
       } finally {

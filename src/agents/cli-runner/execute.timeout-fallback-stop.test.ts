@@ -22,14 +22,17 @@ const TOOL = {
 };
 const execute = wrapPreparedCliRunWithTestAdmission(executePreparedCliRun);
 
-it.each([false, true])(
-  "does not hand off manual quota after native tool activity: %s",
-  async (startsTool) => {
+it.each(["none", "picked", "backup"] as const)(
+  "keeps manual fallback from repeating native tools run by %s",
+  async (toolModel) => {
     vi.useRealTimers();
-    const availability = { kind: "rate_limit_only" as const, models: ["anthropic/backup"] };
+    const availability = {
+      kind: "rate_limit_only" as const,
+      models: ["claude-cli/backup", "anthropic/last"],
+    };
     const context = buildPreparedCliRunContext({
       provider: "claude-cli",
-      model: "picked",
+      model: toolModel === "backup" ? "backup" : "picked",
       config: { plugins: { enabled: false } },
       workspaceDir: process.cwd(),
       timeoutMs: RUN_TIMEOUT_MS,
@@ -40,7 +43,7 @@ it.each([false, true])(
     context.executionTarget = {
       kind: "plugin",
       async *execute() {
-        if (startsTool) {
+        if (toolModel !== "none") {
           yield TOOL;
           yield {
             type: "user",
@@ -50,7 +53,9 @@ it.each([false, true])(
             },
           };
         }
-        yield { type: "result", is_error: true, errors: ["429 Too Many Requests"] };
+        const error =
+          toolModel === "backup" ? "HTTP 500 Internal Server Error" : "429 Too Many Requests";
+        yield { type: "result", is_error: true, errors: [error] };
       },
     };
     const attempted: string[] = [];
@@ -63,10 +68,18 @@ it.each([false, true])(
       modelFallbackAvailability: availability,
       run: async (_provider, model) => {
         attempted.push(model);
-        return model === "backup" ? { text: "Backup answer" } : execute(context);
+        if (model === "picked" && toolModel === "backup") {
+          throw new Error("429 Too Many Requests");
+        }
+        return model === "last" || (model === "backup" && toolModel === "none")
+          ? { text: "Backup answer" }
+          : execute(context);
       },
     });
-    if (startsTool) {
+    if (toolModel === "backup") {
+      await expect(result).rejects.toThrow("HTTP 500");
+      expect(attempted).toEqual(["picked", "backup"]);
+    } else if (toolModel === "picked") {
       await expect(result).rejects.toMatchObject({ reason: "rate_limit" });
       expect(attempted).toEqual(["picked"]);
     } else {

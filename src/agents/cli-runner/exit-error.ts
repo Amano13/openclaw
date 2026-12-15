@@ -144,14 +144,15 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
     ? collectRawCliErrorText(structured.record) || structured.message
     : null;
   const genericSummary =
-    rawStructuredError !== null && /^request failed[.!]?$/i.test(rawStructuredError.trim());
+    rawStructuredError !== null &&
+    /^(?:request|cli command) failed[.!]?$/i.test(rawStructuredError.trim());
   const classifyStructured = (error: NonNullable<ReturnType<typeof extractCliError>>) =>
     coerceToFailoverError(
       { ...error.record, message: collectRawCliErrorText(error.record) || error.message },
       params.context,
     );
-  const structuredFailure = structured ? classifyStructured(structured) : null;
-  const evidence = structured ? describeFailoverError(structured.record) : undefined;
+  let classified = structured ? classifyStructured(structured) : null;
+  const evidence = genericSummary && structured ? describeFailoverError(structured.record) : null;
   const metadataFailure =
     evidence && (evidence.status !== undefined || evidence.code || evidence.errorType)
       ? coerceToFailoverError(
@@ -164,17 +165,20 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
           params.context,
         )
       : null;
-  const diagnostics = decoded.filter((candidate) => params.output?.errorText || !candidate.error);
-  const classified =
-    (!genericSummary || metadataFailure ? structuredFailure : null) ??
-    diagnostics
-      .map((candidate) =>
-        candidate.error
-          ? classifyStructured(candidate.error)
-          : coerceToFailoverError(candidate.raw, params.context),
-      )
-      .find((error) => error !== null) ??
-    structuredFailure;
+  if (!structured || (genericSummary && !metadataFailure)) {
+    for (const { raw, error } of decoded) {
+      if (error && !params.output?.errorText) {
+        continue;
+      }
+      const diagnostic = error
+        ? classifyStructured(error)
+        : coerceToFailoverError(raw, params.context);
+      if (diagnostic) {
+        classified = diagnostic;
+        break;
+      }
+    }
+  }
   const message = structuredError || classified?.message || candidates[0] || "CLI failed.";
   const reason = classified?.reason ?? "unknown";
   const code =

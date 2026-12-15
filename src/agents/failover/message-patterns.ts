@@ -164,9 +164,9 @@ const RATE_LIMIT_429_RE =
 const ERROR_PATTERNS = {
   rateLimit: [
     /\brate_limit(?:ed|_error|_exceeded|_reached)\b/i,
-    /\b(?:(?:rate[_ ]|usage )limits?|(?:tpm|tokens per (?:minute|day))(?: limits?)?)\b(?: \((?:rpm|tpm|rpd|tpd)\))?(?: (?:for|on) [^\r\n.!?;:]{1,120}?)?(?::|\s)\s*(?:of \d+(?:[.,]\d+)* (?:requests?|tokens?)(?: per (?:second|minute|hour|day))? )?(?:(?:(?:has|have|had) been|is|are|was|were) )?(?:exceeded|reached|exhausted)\b/i,
-    /(?:^|:\s*)(?:rate[_ ]limit(?:ed|ing| error)?|usage limit|tpm|tokens per (?:minute|day))(?:[.!](?:\s|$)|[;,]\s*(?:please\s+)?(?:try again|retry|resets? (?:at|in))\b|\s*$)/i,
-    /(?:^|:\s*)rate[_ ]limited(?:,| (?:by|for|until)\b)/i,
+    /\b(?:(?:rate[_ ]|usage )limits?|(?:tpm|tokens per (?:minute|day))(?: limits?)?)\b(?: \((?:rpm|tpm|rpd|tpd)\))?(?: (?:for|on) [^\r\n!?;:]{1,120}?)?(?::|\s)\s*(?:of \d+(?:[.,]\d+)* (?:requests?|tokens?)(?: per (?:second|minute|hour|day))? )?(?:(?:(?:has|have|had) been|is|are|was|were) )?(?:exceeded|reached|exhausted|hit)\b/i,
+    /(?:^|:\s*)(?:rate[_ ]limit(?:ed|ing| error)?|usage limit|tpm|tokens per (?:minute|day))(?:[.!](?:\s|$)|[:,;]\s*(?:please\s+)?(?:try again|retry|resets? (?:at|in))\b|\s*$)/i,
+    /\brate[_ ]limited(?:[.!]?\s*$|,| (?:by|for|until)\b)/i,
     /\b(?:(?:being|been|still|currently) rate[_ ]limited|(?:am|is|are|was|were)(?: currently)? rate[_ ]limit(?:ed|ing))\b/i,
     /\b(?:exceed(?:ed|s)?|reach(?:ed|es)?|hit)\b[^.!?\r\n]*\b(?:(?:rate[_ ]|usage )limits?|tpm|tokens per (?:minute|day))\b/i,
     RATE_LIMIT_429_RE,
