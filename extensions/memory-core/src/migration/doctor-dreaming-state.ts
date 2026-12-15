@@ -247,6 +247,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
             workspaceDir,
             await notes(),
             sources,
+            targets,
           );
           if (targets.length && claims.size) {
             const { pruneMemoryEntryOrigins } = await import("../memory-entry-origins.js");

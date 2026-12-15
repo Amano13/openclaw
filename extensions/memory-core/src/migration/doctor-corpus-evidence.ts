@@ -8,6 +8,11 @@ import {
   writeMemoryCoreWorkspaceEntry,
 } from "../dreaming-state.js";
 import { SESSION_EVIDENCE_NAMESPACE, type SessionEvidence } from "../session-corpus-evidence.js";
+import {
+  quotationCandidate,
+  quotationMatcher,
+  type QuotationCandidate,
+} from "../session-quotation-match.js";
 import { extractPromotionKeys } from "../short-term-promotion-memory-write.js";
 import {
   corpusLine,
@@ -19,6 +24,7 @@ export async function retainCorpusEvidence(
   workspaceDir: string,
   notes: MemoryNoteReader,
   sources: readonly RetiredFile[],
+  targets: readonly { agentId: string; path: string }[],
 ) {
   const legacy = new Set<string>();
   const receipts = await readMemoryCoreWorkspaceEntries<unknown>({
@@ -46,7 +52,7 @@ export async function retainCorpusEvidence(
     }
   }
   const evidence = new Map<string, SessionEvidence>();
-  const byPrefix = new Map<string, Map<string, SessionEvidence[]>>();
+  const candidates = new Map<string, QuotationCandidate>();
   for (const { corpus } of sources) {
     if (!corpus) {
       continue;
@@ -62,16 +68,14 @@ export async function retainCorpusEvidence(
         manual: legacy.has(source),
       };
       evidence.set(sha256Hex(raw), record);
-      if (snippet.length >= 12) {
-        const prefix = snippet.slice(0, 12);
-        const group = byPrefix.get(prefix) ?? new Map<string, SessionEvidence[]>();
-        const records = group.get(snippet) ?? [];
-        records.push(record);
-        group.set(snippet, records);
-        byPrefix.set(prefix, group);
+      const candidate = quotationCandidate(snippet);
+      if (candidate) {
+        candidates.set(candidate.hash, candidate);
+        record.quote = { length: candidate.length, hash: candidate.hash };
       }
     }
   }
+  const matcher = quotationMatcher(candidates.values());
   const retainedEntryKeys = new Set<string>();
   for (const file of await listMemoryFiles(
     workspaceDir,
@@ -88,28 +92,24 @@ export async function retainCorpusEvidence(
     for (const key of extractPromotionKeys(content)) {
       retainedEntryKeys.add(key);
     }
-    for (const line of content.split(/\r?\n/u)) {
-      if (line.includes("<!-- openclaw:session-import:")) {
-        continue;
-      }
-      for (const start of line.matchAll(/(?:User|Assistant): /gu)) {
-        const text = line.slice(start.index);
-        const matches = byPrefix.get(text.slice(0, 12));
-        if (!matches) {
-          continue;
-        }
-        for (const [snippet, records] of matches) {
-          if (text.startsWith(snippet)) {
-            const quote = { length: snippet.length, hash: sha256Hex(snippet) };
-            for (const record of records) {
-              record.quote = quote;
-            }
-          }
-        }
-      }
+    matcher.scan(content);
+  }
+  for (const { agentId, path: databasePath } of targets) {
+    const missing = Array.from(candidates.values()).filter(
+      ({ hash }) => !matcher.matches.has(hash),
+    );
+    if (!missing.length) {
+      break;
+    }
+    const { runIndexedQuotationRead } = await import("../memory/manager-cpu-worker-runtime.js");
+    for (const hash of await runIndexedQuotationRead({ agentId, databasePath }, missing)) {
+      matcher.matches.add(hash);
     }
   }
   for (const [key, value] of evidence) {
+    if (value.quote && !matcher.matches.has(value.quote.hash)) {
+      delete value.quote;
+    }
     if (value.manual || value.quote) {
       await writeMemoryCoreWorkspaceEntry({
         workspaceDir,
