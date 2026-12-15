@@ -119,6 +119,7 @@ struct ChatActivityDock: View {
             }
         if !pills.isEmpty {
             ChatActivityPillRow(
+                viewModel: self.viewModel,
                 pills: pills,
                 sheetIsOpen: self.sheet != nil,
                 pullRequests: self.viewModel.linkedPullRequests,
