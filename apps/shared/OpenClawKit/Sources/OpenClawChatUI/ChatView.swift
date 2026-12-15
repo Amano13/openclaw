@@ -42,6 +42,9 @@ public struct OpenClawChatView: View {
     @State private var scrollCommand = ChatScrollCommand()
     @State private var dismissedProgressCards: Set<String> = []
     @State private var scroll = ChatScrollFollowState()
+    #if os(iOS)
+    @State private var youTubePlayback = ChatYouTubePlayback()
+    #endif
     @State private var hasPerformedInitialScroll = false
     @State private var lastTurnStartID: UUID?
     #if os(iOS)
@@ -291,6 +294,9 @@ extension OpenClawChatView {
         .environment(\.openClawChatColumn, column)
         // Leaves read these; rows never take them as inputs, so a change redraws only the leaves.
         .environment(\.openClawChatGateway, self.gatewayResources)
+        #if os(iOS)
+        .environment(self.youTubePlayback)
+        #endif
         #if os(iOS)
         .environment(\.chatWidgetPages, self.widgetPages)
         .onChange(
@@ -1046,6 +1052,9 @@ extension OpenClawChatView {
                     sessionKey: viewModel.sessionKey,
                     artifactId: id)
             },
+            allowsYouTubePlayback: { [weak viewModel] in
+                await viewModel?.transport.loadEmbedScriptsPermission() ?? false
+            },
             displayImage: { [weak viewModel] id, variant, receive in
                 guard let viewModel, let transport = viewModel.transport as? any OpenClawChatImageTransport,
                       OpenClawChatMediaKind.image.acceptsManagedArtifactID(id) || OpenClawChatInboundMedia
@@ -1087,15 +1096,25 @@ extension OpenClawChatView {
         showsActions: Bool) -> some View
     {
         let sources = self.viewModel.sourcePreviews(for: msg)
+        #if os(iOS)
+        let shown = self.shownMessage(msg)
+        #else
+        let shown = msg
+        #endif
         let content = {
             self.messageRowContent(
-                for: msg, metadata: metadata, inputs: inputs, sourcePreviews: sources, showsActions: showsActions)
+                for: msg,
+                shown: shown,
+                metadata: metadata,
+                inputs: inputs,
+                sourcePreviews: sources,
+                showsActions: showsActions)
         }
         #if os(iOS)
-        if ChatHistoricalTextRowInputs.accepts(msg) {
+        if ChatHistoricalTextRowInputs.accepts(shown) {
             let key = ChatHistoricalTextRowInputs(
                 scope: self.inlineWidgetScope,
-                message: msg,
+                message: shown,
                 metadata: metadata,
                 sources: sources,
                 calls: msg.workRunID.flatMap { inputs.liveToolCalls[$0] } ?? [],
@@ -1118,9 +1137,18 @@ extension OpenClawChatView {
         #endif
     }
 
+    #if os(iOS)
+    private func shownMessage(_ msg: OpenClawChatMessage) -> OpenClawChatMessage {
+        msg.presentingYouTubeEmbeds(
+            restoredFromCache: self.viewModel.isShowingCachedTranscript || self.viewModel
+                .isProvisionalHistoryRow(msg.id))
+    }
+    #endif
+
     @ViewBuilder
     private func messageRowContent(
         for msg: OpenClawChatMessage,
+        shown shownMessage: OpenClawChatMessage,
         metadata: ChatMessageMetadata?,
         inputs: ChatRowPassInputs,
         sourcePreviews: [ChatSourcePreview],
@@ -1136,7 +1164,7 @@ extension OpenClawChatView {
         let sourceID = actionMessage.transcriptMessageID
         #endif
         let bubble = self.attachingUserAccessories(to: ChatMessageBubble(
-            message: msg,
+            message: shownMessage,
             liveToolCalls: inputs.tools(for: msg, model: self.viewModel),
             metadata: metadata,
             sourcePreviews: sourcePreviews,
@@ -1438,6 +1466,16 @@ extension OpenClawChatView {
                     notice.card
                         .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let failure = self.loadFailure(showing: error) {
+                    let presentation = chatLoadFailurePresentation(for: failure.reason)
+                    ChatNoticeCard(
+                        systemImage: presentation.systemImage,
+                        title: presentation.title,
+                        message: presentation.message,
+                        actionTitle: String(localized: "Try again"),
+                        action: { self.viewModel.refresh() })
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     let presentation = chatErrorPresentation(for: error)
                     ChatNoticeCard(
@@ -1468,23 +1506,43 @@ extension OpenClawChatView {
         }
     }
 
+    /// On iPhone, the failed history read the empty chat is showing, if `error` is still its text; any other
+    /// error (a model's sign-in, say) keeps its own card.
+    private func loadFailure(showing error: String) -> ChatLoadFailure? {
+        #if os(iOS)
+        guard let failure = self.viewModel.chatLoadFailure, failure.errorText == error else { return nil }
+        return failure
+        #else
+        return nil
+        #endif
+    }
+
     private var activeErrorText: String? {
+        #if os(iOS)
+        // A model that needs a sign-in is the status strip's, above the composer, not the chat's error.
+        let activeError = self.viewModel.errorText
+        #else
         let showsContextualSignIn = self.showsComposer && self.isDesktopLayout && self.composerChrome == .clean
         let activeError = showsContextualSignIn
             ? self.viewModel.errorText
             : self.viewModel.composerModelAvailabilityMessage ?? self.viewModel.errorText
+        #endif
         guard let error = ChatPayloadDecoding.trimmedNonEmptyString(activeError),
               self.showsDisconnectNotice || !chatErrorIsDisconnected(error)
         else { return nil }
         return error
     }
 
-    /// Where an app shows toasts (the iPhone), a failure is a toast and the banner keeps only the
-    /// model's standing sign-in problem, which the model chip (or the row standing in for it) acts on.
+    /// Where an app shows toasts (the iPhone), a failure is a toast and a model's standing sign-in problem
+    /// is in the status strip with Sign in, so the transcript has no banner.
     private var bannerText: String? {
         guard self.toastPresenter != nil else { return self.activeErrorText }
+        #if os(iOS)
+        return nil
+        #else
         let showsContextualSignIn = self.showsComposer && self.isDesktopLayout && self.composerChrome == .clean
         return showsContextualSignIn ? nil : self.viewModel.composerModelAvailabilityMessage
+        #endif
     }
 
     private func postErrorToast(_ errorText: String?, transcriptHasContent: Bool) {
