@@ -52,11 +52,11 @@ export function indexSessionImportItems(content: string, lines: readonly string[
   if (!content.includes("<!-- openclaw:session-import:")) {
     return items;
   }
-  const paragraphs = new Set<number>();
+  const paragraphs = new Map<number, number>();
   const ranges = new Map<number, { end: number; topLevel: boolean }>();
   for (const token of markdown.parse(content, {})) {
     if (token.type === "paragraph_open" && token.level === 0 && token.map) {
-      paragraphs.add(token.map[0]);
+      paragraphs.set(token.map[0], token.map[1]);
     }
     if (token.type === "list_item_open" && token.map) {
       ranges.set(token.map[0], { end: token.map[1], topLevel: token.level === 1 });
@@ -66,13 +66,14 @@ export function indexSessionImportItems(content: string, lines: readonly string[
     const first = lines[start]!;
     const range = ranges.get(start);
     const citation = IMPORT_CITATION.exec(first);
-    const standalone =
-      paragraphs.has(start) && citation && first.trimStart().startsWith(citation[0]);
-    let marker = markerInLine(first, range || standalone ? citation : null);
+    const paragraphEnd =
+      citation && first.trimStart().startsWith(citation[0]) ? paragraphs.get(start) : undefined;
+    const limit = range?.end ?? paragraphEnd;
+    let marker = markerInLine(first, limit ? citation : null);
     let end = start + 1;
-    if (range && (marker || citation)) {
-      const limit = range.end;
-      for (let i = end; i <= limit && i < lines.length; i++) {
+    if (limit && (marker || citation)) {
+      const stop = range ? Math.min(limit + 1, lines.length) : limit;
+      for (let i = end; i < stop; i++) {
         const line = lines[i]!;
         const next = markerInLine(line, i < limit ? citation : null);
         if (i === limit && (!next || i !== end || line.slice(0, next.index).trim())) {

@@ -135,55 +135,60 @@ describe("memory forget source removal", () => {
     },
   );
 
-  it.each(
-    [["project.jsonl"], ["project"], [], ["project", "project.jsonl"]].map((ids) => ({ ids })),
-  )("resolves a filename-shaped corpus source only with exact origins $ids", async ({ ids }) => {
-    const owner = ids.length === 1 ? ids[0] : undefined;
-    for (const id of ["project", "project.jsonl"]) {
-      await h.seedSession(id);
-    }
-    const quote = "User: my private violet quotation.";
-    const relative = "memory/.dreams/session-corpus/2026-01-01.txt";
-    await fs.mkdir(path.dirname(h.path(relative)), { recursive: true });
-    await h.write(relative, `[main/sessions/main/project.jsonl#L1] ${quote}\n`);
-    const key = "memory:claim:123456789abc";
-    await h.writeEntry(SHORT_TERM_RECALL_NAMESPACE, key, {
-      key,
-      path: relative,
-      startLine: 1,
-      endLine: 1,
-      snippet: quote,
-    });
-    if (ids.length) {
-      await h.recordOrigins(ids.map((id) => memoryOrigin(key, id)));
-    }
-    await h.write("MEMORY.md", `${quote}\nKeep this.\n`);
-    const db = requireNativeSqliteDatabase(openOpenClawAgentDatabase({ agentId: "main" }).db);
-    storage.ensureMemoryIndexSchema({ db, cacheEnabled: true, ftsEnabled: true });
-    memoryIndexFixture(db).chunk("stale", "memory/old.md", { source: "memory", text: quote });
-    await (
-      await planRetiredMemoryState({
-        config: h.cfg,
-        env: process.env,
-        context: createDoctorContext(process.env),
-      })
-    ).apply();
-    const unrelated = owner === "project" ? "project.jsonl" : "project";
-    const matches = () =>
-      db
-        .prepare(
-          "SELECT id FROM memory_index_chunks_fts WHERE memory_index_chunks_fts MATCH 'violet'",
-        )
-        .all();
-    await forget({ sessionIds: [unrelated] });
-    expect(await h.read("MEMORY.md")).toBe(`${quote}\nKeep this.\n`);
-    expect(matches()).toHaveLength(1);
-    expect(await h.readEntries(SESSION_EVIDENCE_NAMESPACE)).toHaveLength(1);
-    await forget({ sessionIds: [owner ?? "project.jsonl"] });
-    expect(await h.read("MEMORY.md")).toBe(owner ? "Keep this.\n" : `${quote}\nKeep this.\n`);
-    expect(matches()).toHaveLength(owner ? 0 : 1);
-    expect(await h.readEntries(SESSION_EVIDENCE_NAMESPACE)).toHaveLength(owner ? 0 : 1);
-  });
+  const fileId = "12345678-1234-4123-8123-123456789abc";
+  const literalId = `${fileId}.jsonl`;
+  it.each([[literalId], [fileId], [], [fileId, literalId]].map((ids) => ({ ids })))(
+    "resolves a filename-shaped corpus source only with exact origins $ids",
+    async ({ ids }) => {
+      const owner = ids.length === 1 ? ids[0] : undefined;
+      for (const id of [fileId, literalId]) {
+        await h.seedSession(id);
+      }
+      const snippet = "User: my private violet quotation.".padEnd(280, "x");
+      const prefix = `[main/sessions/main/${literalId}#L1] `;
+      const quote = snippet.slice(0, 344 - prefix.length);
+      const relative = "memory/.dreams/session-corpus/2026-01-01.txt";
+      await fs.mkdir(path.dirname(h.path(relative)), { recursive: true });
+      await h.write(relative, `${prefix}${quote}\n`);
+      const key = "memory:claim:123456789abc";
+      await h.writeEntry(SHORT_TERM_RECALL_NAMESPACE, key, {
+        key,
+        path: relative,
+        startLine: 1,
+        endLine: 1,
+        snippet,
+      });
+      if (ids.length) {
+        await h.recordOrigins(ids.map((id) => memoryOrigin(key, id)));
+      }
+      await h.write("MEMORY.md", `${quote}\nKeep this.\n`);
+      const db = requireNativeSqliteDatabase(openOpenClawAgentDatabase({ agentId: "main" }).db);
+      storage.ensureMemoryIndexSchema({ db, cacheEnabled: true, ftsEnabled: true });
+      memoryIndexFixture(db).chunk("stale", "memory/old.md", { source: "memory", text: quote });
+      await (
+        await planRetiredMemoryState({
+          config: h.cfg,
+          env: process.env,
+          context: createDoctorContext(process.env),
+        })
+      ).apply();
+      const unrelated = owner === fileId ? literalId : fileId;
+      const matches = () =>
+        db
+          .prepare(
+            "SELECT id FROM memory_index_chunks_fts WHERE memory_index_chunks_fts MATCH 'violet'",
+          )
+          .all();
+      await forget({ sessionIds: [unrelated] });
+      expect(await h.read("MEMORY.md")).toBe(`${quote}\nKeep this.\n`);
+      expect(matches()).toHaveLength(1);
+      expect(await h.readEntries(SESSION_EVIDENCE_NAMESPACE)).toHaveLength(1);
+      await forget({ sessionIds: [owner ?? literalId] });
+      expect(await h.read("MEMORY.md")).toBe(owner ? "Keep this.\n" : `${quote}\nKeep this.\n`);
+      expect(matches()).toHaveLength(owner ? 0 : 1);
+      expect(await h.readEntries(SESSION_EVIDENCE_NAMESPACE)).toHaveLength(owner ? 0 : 1);
+    },
+  );
 
   it("skips unselectable sources while preserving explicit file removals", async () => {
     const { db, path: databasePath } = openOpenClawAgentDatabase({ agentId: "main" });

@@ -58,6 +58,7 @@ async function resolveEvidenceOrigins(
     const previous = new Map(
       (await readSessionEvidence(workspaceDir)).map(({ key, value }) => [key, value]),
     );
+    const { renderSessionCorpusLine } = await import("../session-ingestion.js");
     const { listMemoryEntryOrigins } = await import("../memory-entry-origins.js");
     const corpusByPath = new Map(sources.map((file) => [file.relative, file.corpus]));
     for (const target of targets) {
@@ -76,13 +77,17 @@ async function resolveEvidenceOrigins(
           continue;
         }
         const raw = corpusByPath.get(claim.path)?.lines[claim.startLine - 1];
-        if (!raw || corpusLine.exec(raw)?.[3] !== claim.snippet) {
+        if (!raw || typeof claim.snippet !== "string") {
           continue;
         }
-        const item = ambiguous.get(sha256Hex(raw));
+        const key = sha256Hex(raw);
+        const item = ambiguous.get(key);
+        const record = evidence.get(key);
         if (
           item?.agentId === agentId &&
-          (sessionId === item.literal || sessionId === item.fileId)
+          (sessionId === item.literal || sessionId === item.fileId) &&
+          record &&
+          renderSessionCorpusLine(record.source, record.line, claim.snippet) === raw
         ) {
           item.origins.add(sessionId);
         }

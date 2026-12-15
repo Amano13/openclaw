@@ -421,6 +421,13 @@ describe("memory forget", () => {
     ]) {
       expect(scrub(content)).toBe(content);
     }
+    for (const paragraph of [
+      example.replace("Private ", "Private\ncontinued "),
+      example + "\ncontinued",
+    ]) {
+      const neighbor = "Separate correction.\n" + keep;
+      expect(scrub(paragraph + "\n\n" + neighbor)).toBe(neighbor);
+    }
     expect(scrub(keep + target + marker + "\n" + block)).toBe(keep + block);
     expect(scrub(keep + marker + "\n" + block)).toBe(keep + block);
     expect(scrub(target + block + marker + "\n")).toBe(target + block);
