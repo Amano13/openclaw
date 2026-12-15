@@ -121,6 +121,7 @@ export type PluginDoctorChannelIngressQueueAccess = {
 };
 
 type PluginDoctorStateMigrationInput = {
+  invocationPurpose?: "startup" | "doctor";
   config: OpenClawConfig;
   env: NodeJS.ProcessEnv;
   stateDir: string;

@@ -641,13 +641,6 @@ export async function upgradeStateDirectory(params: {
                   inspectSharedAuthLegacySourceFile,
                   hasPendingSharedAuthCleanup,
                 );
-                if (legacyWork) {
-                  for (const owner of dataMigrations) {
-                    if (owner.pending === "work" && owner.prepareBackup) {
-                      logStateMigrationResult(await owner.prepareBackup(), log);
-                    }
-                  }
-                }
                 const legacy = legacyWork
                   ? await measureStateUpgradeStep("legacy-apply", autoMigrateLegacyState, {
                       invocationPurpose: "startup",

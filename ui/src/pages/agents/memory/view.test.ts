@@ -8,11 +8,7 @@ import {
   installMemoryWikiPanelViewTestTranslations,
 } from "./view.test-helpers.ts";
 import { renderMemoryWikiPanel } from "./view.tsx";
-import {
-  createMemoryWikiPanelViewState,
-  type MemoryWikiPanelViewState,
-  type WikiPagePreview,
-} from "./wiki-resources.ts";
+import { createMemoryWikiPanelViewState, type WikiPagePreview } from "./wiki-resources.ts";
 
 type MemoryWikiPanelProps = Parameters<typeof renderMemoryWikiPanel>[0];
 

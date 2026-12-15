@@ -351,10 +351,16 @@ export const dreamingStateMigration: PluginDoctorStateMigration = {
     return resources;
   },
   async detectLegacyState(params) {
+    if (params.invocationPurpose === "startup") {
+      return null;
+    }
     const { preview } = await planRetiredMemoryState(params);
     return preview.length ? { preview } : null;
   },
   async migrateLegacyState(params) {
+    if (params.invocationPurpose === "startup") {
+      return { changes: [], warnings: [] };
+    }
     return (await planRetiredMemoryState(params)).apply();
   },
 };
