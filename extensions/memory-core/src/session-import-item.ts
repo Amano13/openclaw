@@ -94,7 +94,8 @@ export function indexSessionImportItems(content: string, lines: readonly string[
     return items;
   }
   const { citations, comments, ranges } = importSourceSpans(content);
-  for (let start = 0; start < lines.length; start++) {
+  let nextImport = lines.length;
+  for (let start = lines.length - 1; start >= 0; start--) {
     const first = lines[start]!;
     const range = ranges.get(start);
     const span = citations.get(start);
@@ -103,7 +104,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
     let marker = markerInLine(first, limit ? citation : null);
     let end = start + 1;
     if (limit && (marker || citation)) {
-      const stop = Math.min(limit + 1, lines.length);
+      const stop = Math.min(limit + 1, nextImport);
       for (let i = end; i < stop; i++) {
         const comment = comments.get(i);
         if (i === limit && (!comment || comment.quoteDepth !== (span?.quoteDepth ?? 0))) {
@@ -118,6 +119,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
           if (marker || !citation || !matchesCitation(next, citation)) {
             break;
           }
+          items.delete(i);
           marker = next;
         }
         if (line.trim()) {
@@ -126,7 +128,7 @@ export function indexSessionImportItems(content: string, lines: readonly string[
       }
     }
     if (marker) {
-      const edited = !range?.topLevel || end > start + 1;
+      const edited = !range?.topLevel || end > start + 1 || range.end > nextImport;
       if (lines[end]?.trimEnd() === sessionImportBoundary(marker[3]!)) {
         end++;
       }
@@ -138,7 +140,9 @@ export function indexSessionImportItems(content: string, lines: readonly string[
         edited,
         lineCount: end - start + (separator ? 1 : 0),
       });
-      start = end - 1;
+      if (span && matchesCitation(marker, span.citation)) {
+        nextImport = start;
+      }
     }
   }
   return items;
