@@ -5,6 +5,7 @@ import {
   MODEL_FALLBACK_SKIPPED_CODE,
   type FallbackAttempt,
   type ModelCandidate,
+  type ModelFallbackAvailability,
   type ModelFallbackCandidate,
 } from "./model-fallback.types.js";
 import { modelKey } from "./model-ref-shared.js";
@@ -27,7 +28,11 @@ const stickyFallbacks = resolveGlobalMap<string, StickyEntry>(
 );
 
 export function takeStickyRateLimitFallback(
-  params: { sessionId?: string; stickyRateLimitFallback?: boolean },
+  params: {
+    sessionId?: string;
+    stickyRateLimitFallback?: boolean;
+    modelFallbackAvailability?: ModelFallbackAvailability;
+  },
   candidates: ModelFallbackCandidate[],
 ) {
   const sessionId = params.sessionId;
@@ -36,6 +41,9 @@ export function takeStickyRateLimitFallback(
   }
   const entry = stickyFallbacks.get(sessionId);
   stickyFallbacks.delete(sessionId);
+  if (params.modelFallbackAvailability?.kind === "rate_limit_only") {
+    return undefined;
+  }
   const requested = candidates.find((candidate) => candidate.routeOrigin === "requested");
   const requestedKey = requested ? modelKey(requested.provider, requested.model) : undefined;
   const now = Date.now();

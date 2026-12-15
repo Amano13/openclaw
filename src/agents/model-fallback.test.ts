@@ -967,9 +967,21 @@ describe("runWithModelFallback", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
-  it("does not prepare a dormant backup for a healthy manual selection", async () => {
+  it("clears the previous backup without preparing it for a healthy manual selection", async () => {
+    const session = {
+      sessionId: "manual-switch",
+      stickyRateLimitFallback: true,
+      cfg: createModelFallbackConfig("openai/primary", ["anthropic/backup"]),
+    };
+    const primary = { ...session, model: "primary" };
+    const first = await runWithModelFallback({
+      ...primary,
+      run: recoverAfter(new Error("429 Too Many Requests")),
+    });
+    expect(first.model).toBe("backup");
     const prepared: string[] = [];
     await runWithModelFallback({
+      ...session,
       model: "picked",
       modelFallbackAvailability: { kind: "rate_limit_only", models: ["anthropic/backup"] },
       prepareCandidateChain: (chain) => {
@@ -978,6 +990,8 @@ describe("runWithModelFallback", () => {
       run: async (_provider, model) => model,
     });
     expect(prepared).toEqual(["picked"]);
+    const next = await runWithModelFallback({ ...primary, run: async (_provider, model) => model });
+    expect(next.model).toBe("primary");
   });
 
   it.each(["available", "missing"])(

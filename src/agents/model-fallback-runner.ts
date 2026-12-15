@@ -148,9 +148,7 @@ async function runWithModelFallbackInternal<T>(
   if (operatorModelPolicy && candidates.length === 0) {
     assertOperatorModelAllowed(operatorAuthority, undefined);
   }
-  const stickyFallback = rateLimitOnly
-    ? undefined
-    : takeStickyRateLimitFallback(params, candidates);
+  const stickyFallback = takeStickyRateLimitFallback(params, candidates);
   candidates = stickyFallback?.candidates ?? candidates;
   await params.prepareCandidateChain?.(rateLimitOnly ? candidates.slice(0, 1) : candidates);
   const userLockedAuthProfileId = params.userLockedAuthProfileId?.trim() || undefined;

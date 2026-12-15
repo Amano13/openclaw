@@ -90,7 +90,7 @@ it.each([
   ["Rate limit hit. Please try again later.", "rate_limit"],
   ["LLM request rate limited.", "rate_limit"],
   ["rate limit", "rate_limit"],
-  ["Rate limit has been exceeded.", "rate_limit"],
+  ["API rate limit already exceeded.", "rate_limit"],
   ["Rate limit for gpt-4.1 has been exceeded", "rate_limit"],
   ["Rate limited, please retry in 10 seconds", "rate_limit"],
   ["Failed to load rate limit for this model configuration.", null],
