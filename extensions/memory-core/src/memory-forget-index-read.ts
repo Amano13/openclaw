@@ -35,6 +35,7 @@ export async function readMemoryForgetIndexInWorker(
     excludedSessionIds: new Set(request.excludedSessionIds),
     entryKeys: new Set(request.entryKeys),
     corpusSnippets: new Set(request.corpusSnippets),
+    quotations: new Map(request.quotations.map(([length, hashes]) => [length, new Set(hashes)])),
   };
   const result = withFreshOpenClawAgentDatabaseReadOnly(({ db }) => {
     const postgres = isPostgresSqlConnection(db);

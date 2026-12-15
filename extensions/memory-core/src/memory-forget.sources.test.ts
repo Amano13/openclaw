@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -17,6 +18,7 @@ import {
 } from "openclaw/plugin-sdk/sqlite-runtime-testing";
 import * as sqliteWorkerRuntime from "openclaw/plugin-sdk/sqlite-worker-runtime";
 import { describe, expect, it, vi } from "vitest";
+import { SESSION_EVIDENCE_NAMESPACE } from "./dreaming-state.js";
 import { pruneMemoryEntryOrigins } from "./memory-entry-origins.js";
 import { observeMemoryForgetWorker } from "./memory-forget-fault.test-support.js";
 import { readMemoryForgetIndexInWorker } from "./memory-forget-index-read.js";
@@ -59,6 +61,7 @@ describe("memory forget source removal", () => {
       excludedSessionIds: new Set<string>(),
       entryKeys: new Set<string>(),
       corpusSnippets: new Set<string>(),
+      quotations: new Map<number, Set<string>>(),
     };
   }
 
@@ -74,8 +77,52 @@ describe("memory forget source removal", () => {
       excludedSessionIds: [],
       entryKeys: [],
       corpusSnippets: [],
+      quotations: [],
     };
   }
+
+  it("purges an indexed quotation after corpus retirement and a later note edit", async () => {
+    await seedMemoryForgetSession("target");
+    const quote = "User: my private violet quotation.";
+    const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+    const source = "main/sessions/main/target";
+    await h.writeEntry(SESSION_EVIDENCE_NAMESPACE, digest(`[${source}#L1] ${quote}`), {
+      source,
+      line: 1,
+      day: "2026-01-01",
+      manual: false,
+      quote: { length: quote.length, hash: digest(quote) },
+    });
+    const db = requireNativeSqliteDatabase(openOpenClawAgentDatabase({ agentId: "main" }).db);
+    storage.ensureMemoryIndexSchema({ db, cacheEnabled: true, ftsEnabled: true });
+    const index = memoryIndexFixture(db);
+    await h.write("MEMORY.md", "Edited note.\n");
+    index.chunk("stale", "MEMORY.md", { source: "memory", text: `- ${quote} (reviewed)` });
+    index.chunk("kept", "memory/other.md", {
+      source: "memory",
+      text: "User: my public amber quotation.",
+    });
+    const chunks = () => db.prepare("SELECT id FROM memory_index_chunks ORDER BY id").all();
+    const selected = { sessionIds: ["target"] };
+    expect((await forget({ ...selected, dryRun: true })).artifacts).toMatchObject({
+      memoryFiles: 0,
+      indexChunks: 1,
+      ftsRows: 1,
+    });
+    expect(chunks()).toEqual([{ id: "kept" }, { id: "stale" }]);
+    expect(await h.readEntries(SESSION_EVIDENCE_NAMESPACE)).toHaveLength(1);
+    await forget(selected);
+    expect(chunks()).toEqual([{ id: "kept" }]);
+    expect(
+      db
+        .prepare(
+          "SELECT id FROM memory_index_chunks_fts WHERE memory_index_chunks_fts MATCH 'violet'",
+        )
+        .all(),
+    ).toEqual([]);
+    expect(await h.read("MEMORY.md")).toBe("Edited note.\n");
+    expect(await h.readEntries(SESSION_EVIDENCE_NAMESPACE)).toEqual([]);
+  });
 
   it("skips unselectable sources while preserving explicit file removals", async () => {
     const { db, path: databasePath } = openOpenClawAgentDatabase({ agentId: "main" });

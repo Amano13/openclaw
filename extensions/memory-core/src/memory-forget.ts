@@ -121,7 +121,7 @@ async function forgetWorkspaceMemory(
   context: MemoryForgetContext,
 ): Promise<MemoryForgetAttempt> {
   const targets = context.targets;
-  const sessionIds = new Set(targets.map((target) => target.sessionId));
+  const sessionIds = new Set<string>(targets.map((target) => target.sessionId));
   const allOrigins =
     context.origins ??
     (await listMemoryEntryOrigins({ agentId: params.agentId }, context.databaseOptions));
@@ -133,7 +133,7 @@ async function forgetWorkspaceMemory(
   const entryKeys = new Set(context.selectedEntryKeys);
   const lineageIdentity = selectedMemoryLineageIdentity(allOrigins, sessionIds, entryKeys);
   const allOriginKeys = new Set([...entryKeys, ...allOrigins.map((origin) => origin.entryKey)]);
-  const mixedLineageEntryKeys = new Set(
+  const mixedLineageEntryKeys = new Set<string>(
     allOrigins
       .filter((origin) => entryKeys.has(origin.entryKey) && !sessionIds.has(origin.sessionId))
       .map((origin) => origin.entryKey),
@@ -370,6 +370,7 @@ async function forgetWorkspaceMemory(
       excludedSessionIds,
       entryKeys,
       corpusSnippets,
+      quotations,
     },
     context.databaseOptions,
   );

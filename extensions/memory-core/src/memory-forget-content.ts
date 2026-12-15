@@ -26,7 +26,7 @@ export function referencesSession(
 export const PROMOTION_MARKER = /^\s*<!--\s*openclaw-memory-promotion:([^\n]*?)\s*-->\s*$/u;
 const LINEAGE_MARKER = /^\s*<!--\s*openclaw-memory-lineage:[^\n]*?-->\s*$/u;
 
-type Quotations = ReadonlyMap<number, ReadonlySet<string>>;
+export type Quotations = ReadonlyMap<number, ReadonlySet<string>>;
 function containsQuotation(line: string, quotations?: Quotations) {
   if (!quotations?.size) {
     return false;
