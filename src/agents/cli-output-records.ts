@@ -3,6 +3,7 @@ import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { CliBackendConfig } from "../plugins/cli-backend.types.js";
+import { extractErrorHttpStatus } from "../shared/assistant-error-format.js";
 import { readTrimmedStringAlias } from "../utils/string-readers.js";
 import type {
   CliOutput,
@@ -68,6 +69,8 @@ export function normalizeClaudeObservedModel(model: unknown): string | undefined
   return trimmed && trimmed !== "<synthetic>" ? trimmed : undefined;
 }
 
+const httpDiagnostic = Symbol("cliHttpDiagnostic");
+
 export function decodeCliRecords(raw: string): Record<string, unknown>[] {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -80,12 +83,19 @@ export function decodeCliRecords(raw: string): Record<string, unknown>[] {
   }
 
   const parsedRecords: Record<string, unknown>[] = [];
-  for (const { json } of extractBalancedJsonFragments(trimmed, {
+  let offset = 0;
+  for (const { json, startIndex, endIndex } of extractBalancedJsonFragments(trimmed, {
     openers: ["{"],
     skipQuotedOpeners: true,
   })) {
+    const prefix = trimmed.slice(offset, startIndex).split("\n").at(-1)?.trim();
+    offset = endIndex + 1;
     const parsed = safeParseJsonRecord(json);
     if (parsed) {
+      const status = prefix && extractErrorHttpStatus(prefix.replace(/^api\s+error:/i, "Error:"));
+      if (status && status.code >= 400) {
+        Object.assign(parsed, { [httpDiagnostic]: `${prefix} ${json}` });
+      }
       parsedRecords.push(parsed);
     }
   }
@@ -195,7 +205,12 @@ function unwrapNestedCliResultText(raw: string): string {
   return text;
 }
 
-export function collectRawCliErrorText(parsed: Record<string, unknown>): string {
+export function collectRawCliErrorText(
+  parsed: Record<string, unknown> & { [httpDiagnostic]?: string },
+): string | undefined {
+  if (parsed[httpDiagnostic]) {
+    return parsed[httpDiagnostic];
+  }
   const subtype = typeof parsed.subtype === "string" ? parsed.subtype.trim() : "";
   const isResultError =
     parsed.is_error === true ||
@@ -216,7 +231,7 @@ export function collectRawCliErrorText(parsed: Record<string, unknown>): string 
     return nested;
   }
   if (isResultError) {
-    return subtype ? `Claude CLI result subtype ${subtype}.` : "CLI result was marked as an error.";
+    return undefined;
   }
 
   if (parsed.type === "assistant") {
@@ -239,7 +254,12 @@ export function collectRawCliErrorText(parsed: Record<string, unknown>): string 
 }
 
 export function collectExplicitCliErrorText(parsed: Record<string, unknown>): string {
-  return unwrapCliErrorText(collectRawCliErrorText(parsed));
+  const raw = collectRawCliErrorText(parsed);
+  if (raw === undefined) {
+    const subtype = typeof parsed.subtype === "string" ? parsed.subtype.trim() : "";
+    return subtype ? `Claude CLI result subtype ${subtype}.` : "CLI result was marked as an error.";
+  }
+  return unwrapCliErrorText(raw);
 }
 
 const CLI_TERMINAL_REASON_MAX_CHARS = 64;

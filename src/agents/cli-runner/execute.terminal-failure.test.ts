@@ -13,6 +13,8 @@ afterEach(() => {
   supervisorSpawnMock.mockReset();
 });
 
+const prefixedError = 'API Error: 429 {"type":"error","message":"Request failed"}';
+
 it.each([
   ...(["exit", "structured output"] as const).flatMap((mode) => [
     {
@@ -32,6 +34,19 @@ it.each([
       limited: false,
     },
   ]),
+  {
+    mode: "JSON stdout prefix" as const,
+    errorText: prefixedError,
+    stdout: prefixedError,
+    diagnostic: "",
+    limited: true,
+  },
+  {
+    mode: "JSON empty result" as const,
+    stdout: JSON.stringify({ type: "result", is_error: true }),
+    errorText: "429 Too Many Requests",
+    limited: true,
+  },
   {
     mode: "mixed output" as const,
     errorText: 'API Error: 429 {"error":{"message":"Request failed"}}',
@@ -81,7 +96,10 @@ it.each([
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const context = buildPreparedCliRunContext({
       model: "picked",
-      backend: { systemPromptFileArg: undefined },
+      backend: {
+        output: "stdout" in reset ? "json" : "jsonl",
+        systemPromptFileArg: undefined,
+      },
     });
     context.backendResolved.bundleMcp = false;
     supervisorSpawnMock.mockResolvedValueOnce(
@@ -95,7 +113,8 @@ it.each([
             ? ""
             : (("diagnostic" in reset ? reset.diagnostic : undefined) ?? errorText),
         stdout:
-          mode === "exit"
+          ("stdout" in reset ? reset.stdout : undefined) ??
+          (mode === "exit"
             ? ""
             : JSON.stringify({
                 type: "result",
@@ -104,7 +123,7 @@ it.each([
                 ...(mode === "nested output"
                   ? { error: { message: "Request failed" } }
                   : { errors: [mode.startsWith("mixed") ? "Request failed" : errorText] }),
-              }) + "\n",
+              }) + "\n"),
       }),
     );
     let failure: unknown;
