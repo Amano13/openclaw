@@ -441,6 +441,26 @@ describe("memory forget", () => {
     expect(scrub(target + block + marker + "\n")).toBe(target + block);
   });
 
+  it.each(["", "> "])("forgets only the selected citation in a shared paragraph (%s)", (prefix) => {
+    const first = `${prefix}[main/sessions/main/target#L1] Private\n${prefix}continued <!-- openclaw:session-import:main:target:${"a".repeat(43)} -->\n`;
+    const second = `${prefix}[main/sessions/main/other#L2] Keep this edit.\n${prefix}<!-- openclaw:session-import:main:other:${"b".repeat(43)} -->\n`;
+    const neighbor = "- Unrelated note.\n";
+    for (const [selected, retained] of [
+      ["target", second],
+      ["other", first],
+    ] as const) {
+      expect(
+        scrubMemoryContent({
+          content: first + second + neighbor,
+          sessionIds: new Set([selected]),
+          agentId: "main",
+          entryKeys: new Set(),
+          corpusSnippets: new Set(),
+        }).content,
+      ).toBe(retained + neighbor);
+    }
+  });
+
   it.each([
     ["> - ", ">   "],
     ["> > 1. ", "> >    "],
