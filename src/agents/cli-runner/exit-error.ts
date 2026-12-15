@@ -128,7 +128,10 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
   const structured = params.output?.errorText
     ? {
         message: params.output.errorText,
-        record: params.output.errorRecord ?? { message: params.output.errorText },
+        record: params.output.errorRecord ?? {},
+        rawMessage: params.output.errorRecord
+          ? collectRawCliErrorText(params.output.errorRecord) || params.output.errorText
+          : params.output.errorText,
       }
     : decoded.find((candidate) => candidate.error)?.error;
   const structuredError = structured?.message ?? null;
@@ -140,17 +143,12 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
   if (resumeAtError) {
     return resumeAtError;
   }
-  const rawStructuredError = structured
-    ? collectRawCliErrorText(structured.record) || structured.message
-    : null;
+  const rawStructuredError = structured?.rawMessage;
   const genericSummary =
-    rawStructuredError !== null &&
+    rawStructuredError !== undefined &&
     /^(?:request|cli command) failed[.!]?$/i.test(rawStructuredError.trim());
   const classifyStructured = (error: NonNullable<ReturnType<typeof extractCliError>>) =>
-    coerceToFailoverError(
-      { ...error.record, message: collectRawCliErrorText(error.record) || error.message },
-      params.context,
-    );
+    coerceToFailoverError({ ...error.record, message: error.rawMessage }, params.context);
   let classified = structured ? classifyStructured(structured) : null;
   const evidence = genericSummary && structured ? describeFailoverError(structured.record) : null;
   const metadataFailure =
@@ -192,6 +190,6 @@ export function createCliExitFailoverError(params: CliExitFailoverErrorParams): 
     ...params.context,
     reason,
     code: code ?? classified?.code,
-    rawError: classified?.rawError ?? rawStructuredError ?? undefined,
+    rawError: classified?.rawError ?? rawStructuredError,
   });
 }

@@ -17,6 +17,11 @@ it.each([
   ...(["exit", "structured output"] as const).flatMap((mode) => [
     {
       mode,
+      errorText: 'API Error: 429 {"error":{"message":"Request failed"}}',
+      limited: true,
+    },
+    {
+      mode,
       errorText: "Rate limit reached. Please try again in 2s.",
       limited: true,
       resetAfterMs: 2_000,
@@ -29,7 +34,7 @@ it.each([
   ]),
   {
     mode: "mixed output" as const,
-    errorText: "429 Too Many Requests",
+    errorText: 'API Error: 429 {"error":{"message":"Request failed"}}',
     limited: true,
   },
   {
@@ -61,11 +66,6 @@ it.each([
     errorText: "Rate limit reached. Please try again in 2s.",
     status: 429,
     resetAfterMs: 2_000,
-    limited: true,
-  },
-  {
-    mode: "structured output" as const,
-    errorText: 'API Error: 429 {"error":{"message":"Request failed"}}',
     limited: true,
   },
   {

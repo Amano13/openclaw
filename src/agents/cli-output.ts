@@ -1,8 +1,10 @@
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { CliBackendConfig } from "../plugins/cli-backend.types.js";
+import { extractErrorHttpStatus } from "../shared/assistant-error-format.js";
 import type { CliOutput } from "./cli-output-contracts.js";
 import {
   collectExplicitCliErrorText,
+  collectRawCliErrorText,
   decodeCliRecords,
   describeClaudeTurnStop,
   supportsCliJsonlToolEvents,
@@ -101,5 +103,15 @@ export function extractCliError(raw: string) {
     }
   }
 
-  return error;
+  if (!error) {
+    return null;
+  }
+  const prefixed =
+    parsedRecords.length === 1 &&
+    !raw.includes("\n") &&
+    extractErrorHttpStatus(raw.replace(/^api\s+error:/i, "Error:"));
+  return {
+    ...error,
+    rawMessage: prefixed ? raw : collectRawCliErrorText(error.record) || error.message,
+  };
 }
