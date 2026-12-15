@@ -413,6 +413,14 @@ describe("memory forget", () => {
         entryKeys: new Set(),
         corpusSnippets: new Set(),
       }).content;
+    const example = `[main/sessions/main/target#L1] Private ${marker} My correction.`;
+    for (const content of [
+      `~~~\n${example}\n~~~`,
+      `Unrelated example: ${example}`,
+      example.replace("/target#", "/other#"),
+    ]) {
+      expect(scrub(content)).toBe(content);
+    }
     expect(scrub(keep + target + marker + "\n" + block)).toBe(keep + block);
     expect(scrub(keep + marker + "\n" + block)).toBe(keep + block);
     expect(scrub(target + block + marker + "\n")).toBe(target + block);
@@ -467,28 +475,36 @@ describe("memory forget", () => {
     }
   });
 
-  it("keeps an inline correction through rollback and removes its complete item on explicit forget", async () => {
-    await seedMemoryForgetSession("inline-edit");
-    await h.append("inline-edit", {
-      role: "user",
-      content: "Meet on Tuesday.",
-      timestamp: Date.parse("2026-08-26T12:00:00.000Z"),
-      __openclaw: { senderIsOwner: true },
-    });
-    const options = { agentId: "main", workspaceDir: h.workspaceDir, timezone: "UTC" };
-    const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
-    await runSessionBackfill({ ...options, apply: true });
-    const neighbor = "- Keep this unrelated note.\n";
-    const edited = (await readText(file)).replace("-->", "--> Actually Thursday.") + neighbor;
-    await fs.writeFile(file, edited);
-    expect(
-      (await runSessionBackfill({ ...options, rollback: true })).rollback?.removedStagedEntries,
-    ).toBe(0);
-    expect((await runSessionBackfill(options)).candidateCount).toBe(0);
-    expect(await readText(file)).toBe(edited);
-    await forget("inline-edit");
-    expect(await readText(file)).toBe(neighbor);
-  });
+  it.each(["bullet", "paragraph"])(
+    "keeps an inline correction through rollback and forgets its marked %s",
+    async (kind) => {
+      await seedMemoryForgetSession("inline-edit");
+      await h.append("inline-edit", {
+        role: "user",
+        content: "Meet on Tuesday.",
+        timestamp: Date.parse("2026-08-26T12:00:00.000Z"),
+        __openclaw: { senderIsOwner: true },
+      });
+      const options = { agentId: "main", workspaceDir: h.workspaceDir, timezone: "UTC" };
+      const file = h.path("memory", "session-backfill", "main", "2026-08-26.md");
+      await runSessionBackfill({ ...options, apply: true });
+      const neighbor = "- Keep this unrelated note.\n";
+      const original = await readText(file);
+      const edited =
+        (kind === "paragraph" ? original.replace(/^- /u, "") : original).replace(
+          "-->",
+          "--> Actually Thursday.",
+        ) + neighbor;
+      await fs.writeFile(file, edited);
+      expect(
+        (await runSessionBackfill({ ...options, rollback: true })).rollback?.removedStagedEntries,
+      ).toBe(0);
+      expect((await runSessionBackfill(options)).candidateCount).toBe(0);
+      expect(await readText(file)).toBe(edited);
+      await forget("inline-edit");
+      expect(await readText(file)).toBe(neighbor);
+    },
+  );
 
   it.each(["rollback", "forget"])(
     "preserves existing indented Markdown on %s",

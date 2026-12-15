@@ -89,7 +89,7 @@ async function agentTargets(agentIds: string[], env: NodeJS.ProcessEnv) {
     .filter((owner) => existsSync(owner.path));
 }
 async function workspacePlan(workspaceDir: string, agentIds: string[], { context, env }: Input) {
-  const claims = new Set<string>();
+  const claims = new Map<string, Record<string, unknown>>();
   const files = await openWorkspace(workspaceDir);
   const notes = files ? memoryNoteReader(files) : undefined;
   const unreadable: unknown[] = [];
@@ -141,7 +141,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
             (value.key.startsWith(`memory:${value.value.path}:`) &&
               /^\d+:\d+:[a-f0-9]{12}$/u.test(value.key.slice(value.value.path.length + 8))))
         ) {
-          claims.add(value.key);
+          claims.set(value.key, value.value);
         }
         rows.push(async () => {
           if (
@@ -248,6 +248,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
             await notes(),
             sources,
             targets,
+            claims,
           );
           if (targets.length && claims.size) {
             const { pruneMemoryEntryOrigins } = await import("../memory-entry-origins.js");
@@ -258,7 +259,7 @@ async function workspacePlan(workspaceDir: string, agentIds: string[], { context
                   workspaceDir,
                   agentIds: [agentId],
                   env,
-                  entryKeys: claims,
+                  entryKeys: claims.keys(),
                   retainedEntryKeys,
                 });
               if (context.runAgentWorker) {

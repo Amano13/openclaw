@@ -189,8 +189,9 @@ async function forgetWorkspaceMemory(
     }
   }
 
-  const linked = (await readSessionEvidence(workspaceDir)).filter(({ value }) =>
-    referencesSession(value.source, params.agentId, sessionIds),
+  const linked = (await readSessionEvidence(workspaceDir)).filter(
+    ({ value: { origin } }) =>
+      origin?.agentId === params.agentId && sessionIds.has(origin.sessionId),
   );
   const quotations = indexSessionQuotations(linked);
   const memoryRewrites: MemoryRewrite[] = [];

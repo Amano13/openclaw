@@ -1,13 +1,18 @@
 import path from "node:path";
 import { listMemoryFiles } from "openclaw/plugin-sdk/memory-core-host-engine-fs";
 import { sha256Hex } from "openclaw/plugin-sdk/node-crypto-runtime";
+import { parseUsageCountedSessionIdFromFileName } from "openclaw/plugin-sdk/session-key-runtime";
 import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import {
   readMemoryCoreWorkspaceEntries,
   SESSION_BACKFILL_REWIND_NAMESPACE,
   writeMemoryCoreWorkspaceEntry,
 } from "../dreaming-state.js";
-import { SESSION_EVIDENCE_NAMESPACE, type SessionEvidence } from "../session-corpus-evidence.js";
+import {
+  readSessionEvidence,
+  SESSION_EVIDENCE_NAMESPACE,
+  type SessionEvidence,
+} from "../session-corpus-evidence.js";
 import {
   quotationCandidate,
   quotationMatcher,
@@ -20,11 +25,94 @@ import {
   type MemoryNoteReader,
 } from "./doctor-retired-memory-files.js";
 
+type AgentTarget = ReturnType<
+  typeof import("../memory-agent-database.js").captureMemoryAgentDatabaseOptions
+>;
+
+async function resolveEvidenceOrigins(
+  workspaceDir: string,
+  evidence: Map<string, SessionEvidence>,
+  sources: readonly RetiredFile[],
+  targets: readonly AgentTarget[],
+  claims: ReadonlyMap<string, Record<string, unknown>>,
+) {
+  const ambiguous = new Map<
+    string,
+    { agentId: string; literal: string; fileId: string; origins: Set<string> }
+  >();
+  for (const [key, record] of evidence) {
+    const identity = /^([^/]+)\/sessions\/([^/]+)\/([^/]+)$/u.exec(record.source);
+    if (identity && identity[1] === identity[2]) {
+      const agentId = identity[1]!;
+      const literal = identity[3]!;
+      const fileId = parseUsageCountedSessionIdFromFileName(literal);
+      if (fileId) {
+        const item = { agentId, literal, fileId, origins: new Set<string>() };
+        ambiguous.set(key, item);
+      } else {
+        record.origin = { agentId, sessionId: literal, kind: "sqlite" };
+      }
+    }
+  }
+  if (ambiguous.size) {
+    const previous = new Map(
+      (await readSessionEvidence(workspaceDir)).map(({ key, value }) => [key, value]),
+    );
+    const { listMemoryEntryOrigins } = await import("../memory-entry-origins.js");
+    const corpusByPath = new Map(sources.map((file) => [file.relative, file.corpus]));
+    for (const target of targets) {
+      const origins = await listMemoryEntryOrigins(
+        { agentId: target.agentId, entryKeys: [...claims.keys()] },
+        target,
+      );
+      for (const { agentId, entryKey, sessionId } of origins) {
+        const claim = claims.get(entryKey);
+        if (
+          !claim ||
+          typeof claim.path !== "string" ||
+          typeof claim.startLine !== "number" ||
+          claim.startLine !== claim.endLine
+        ) {
+          continue;
+        }
+        const raw = corpusByPath.get(claim.path)?.lines[claim.startLine - 1];
+        if (!raw || corpusLine.exec(raw)?.[3] !== claim.snippet) {
+          continue;
+        }
+        const item = ambiguous.get(sha256Hex(raw));
+        if (
+          item?.agentId === agentId &&
+          (sessionId === item.literal || sessionId === item.fileId)
+        ) {
+          item.origins.add(sessionId);
+        }
+      }
+    }
+    for (const [key, { agentId, literal, fileId, origins }] of ambiguous) {
+      const record = evidence.get(key)!;
+      const prior = previous.get(key);
+      if (
+        prior?.source === record.source &&
+        prior.day === record.day &&
+        prior.origin?.agentId === agentId &&
+        (prior.origin.sessionId === literal || prior.origin.sessionId === fileId)
+      ) {
+        origins.add(prior.origin.sessionId);
+      }
+      if (origins.size === 1) {
+        const sessionId = origins.has(literal) ? literal : fileId;
+        record.origin = { agentId, sessionId, kind: sessionId === literal ? "sqlite" : "file" };
+      }
+    }
+  }
+}
+
 export async function retainCorpusEvidence(
   workspaceDir: string,
   notes: MemoryNoteReader,
   sources: readonly RetiredFile[],
-  targets: readonly { agentId: string; path: string }[],
+  targets: readonly AgentTarget[],
+  claims: ReadonlyMap<string, Record<string, unknown>>,
 ) {
   const legacy = new Set<string>();
   const receipts = await readMemoryCoreWorkspaceEntries<unknown>({
@@ -67,7 +155,8 @@ export async function retainCorpusEvidence(
         line: Number(match[2]),
         manual: legacy.has(source),
       };
-      evidence.set(sha256Hex(raw), record);
+      const key = sha256Hex(raw);
+      evidence.set(key, record);
       const candidate = quotationCandidate(snippet);
       if (candidate) {
         candidates.set(candidate.hash, candidate);
@@ -110,14 +199,18 @@ export async function retainCorpusEvidence(
     if (value.quote && !matcher.matches.has(value.quote.hash)) {
       delete value.quote;
     }
-    if (value.manual || value.quote) {
-      await writeMemoryCoreWorkspaceEntry({
-        workspaceDir,
-        namespace: SESSION_EVIDENCE_NAMESPACE,
-        key,
-        value,
-      });
+    if (!value.manual && !value.quote) {
+      evidence.delete(key);
     }
+  }
+  await resolveEvidenceOrigins(workspaceDir, evidence, sources, targets, claims);
+  for (const [key, value] of evidence) {
+    await writeMemoryCoreWorkspaceEntry({
+      workspaceDir,
+      namespace: SESSION_EVIDENCE_NAMESPACE,
+      key,
+      value,
+    });
   }
   return retainedEntryKeys;
 }
